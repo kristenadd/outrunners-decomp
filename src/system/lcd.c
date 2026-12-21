@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* Starts the cabinets' LCDs at boot (both, through port G of the two I/O chips): the 4-bit start
    (command nibbles 3, 3, 3, 2), display on (0C), SEGA Enterprises as both screens' text (lcd_text),
@@ -849,7 +850,7 @@ void lcd_race_info_average(void)
 
 /* Writes a number of up to three digits on the LCD, right-aligned to end before the address it is given
    (F1C of the screen for the km/h pages), spaces for the leading zeros. */
-void lcd_race_info_write_number(uint32_t speed, struct screen *lcd_screen)
+static void lcd_race_info_write_number_world(uint32_t speed, struct screen *lcd_screen)
 {
 	uint32_t zero = 0;
 	uint8_t digit_zero = 0;
@@ -883,6 +884,96 @@ void lcd_race_info_write_number(uint32_t speed, struct screen *lcd_screen)
 		return;
 	}
 	lcd_screen->lcd_text[9] = speed + digit_zero;
+}
+
+/* Writes a number of up to three digits on the LCD, right-aligned to end before the address it is given
+   (F1C of the screen for the km/h pages), spaces for the leading zeros. */
+static void lcd_race_info_write_number_usa(uint32_t speed, struct screen *lcd_screen)
+{
+	uint32_t zero = 0;
+	uint8_t digit_zero = 0;
+	uint32_t digit = 0;
+
+	digit_zero = 0x30u;
+	digit = 0u;
+	divx_pair(0xAu, &speed, &digit);
+	zero = (uint32_t)(speed == 0u);
+	if (zero)
+	{
+		lcd_screen->lcd_text[12] = digit + digit_zero;
+		lcd_screen->lcd_text[11] = 0x20u;
+		lcd_screen->lcd_text[10] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[12] = digit + digit_zero;
+	digit = 0u;
+	divx_pair(0xAu, &speed, &digit);
+	zero = (uint32_t)(speed == 0u);
+	if (zero)
+	{
+		lcd_screen->lcd_text[11] = digit + digit_zero;
+		lcd_screen->lcd_text[10] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[11] = digit + digit_zero;
+	if (speed == 0u)
+	{
+		lcd_screen->lcd_text[10] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[10] = speed + digit_zero;
+}
+
+/* Writes a number of up to three digits on the LCD, right-aligned to end before the address it is given
+   (F1C of the screen for the km/h pages), spaces for the leading zeros. */
+static void lcd_race_info_write_number_japan(uint32_t speed, struct screen *lcd_screen)
+{
+	uint32_t zero = 0;
+	uint8_t digit_zero = 0;
+	uint32_t digit = 0;
+
+	digit_zero = 0x30u;
+	digit = 0u;
+	divx_pair(0xAu, &speed, &digit);
+	zero = (uint32_t)(speed == 0u);
+	if (zero)
+	{
+		lcd_screen->lcd_text[11] = digit + digit_zero;
+		lcd_screen->lcd_text[10] = 0x20u;
+		lcd_screen->lcd_text[9] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[11] = digit + digit_zero;
+	digit = 0u;
+	divx_pair(0xAu, &speed, &digit);
+	zero = (uint32_t)(speed == 0u);
+	if (zero)
+	{
+		lcd_screen->lcd_text[10] = digit + digit_zero;
+		lcd_screen->lcd_text[9] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[10] = digit + digit_zero;
+	if (speed == 0u)
+	{
+		lcd_screen->lcd_text[9] = 0x20u;
+		return;
+	}
+	lcd_screen->lcd_text[9] = speed + digit_zero;
+}
+
+/* lcd_race_info_write_number: the region's (game_region): lcd_race_info_write_number_world, lcd_race_info_write_number_usa */
+void lcd_race_info_write_number(uint32_t speed, struct screen *lcd_screen)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		lcd_race_info_write_number_usa(speed, lcd_screen);
+		return;
+	default:
+		lcd_race_info_write_number_world(speed, lcd_screen);
+		return;
+	}
 }
 
 /* The car has reached the goal: shows */

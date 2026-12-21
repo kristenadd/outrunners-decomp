@@ -121,6 +121,13 @@ if(ORUNNERS_ROM_FILES AND Python3_FOUND)
 		COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/extract_assets.py --into ${ORUNNERS_BIN_DIR}/assets ${ORUNNERS_ROM}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 		COMMENT "Taking the assets out of the ROM set (what is missing or out of date)")
+	# the program data of the other regions whose code chips the set has (orunnersu, orunnersj: tools/regions), into
+	# assets/regions: after the World's, which it runs beside in a root of its own
+	add_custom_target(orunners_region_assets ALL
+		COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/regions/assets.py --into ${ORUNNERS_BIN_DIR}/assets ${ORUNNERS_ROM}
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		COMMENT "The other regions' program data (orunnersu, orunnersj), when the ROM set has their chips")
+	add_dependencies(orunners_region_assets orunners_assets)
 else()
 	message(STATUS "No ROM set at ${ORUNNERS_ROM} (or no Python): no assets; the game needs them beside it")
 endif()
@@ -151,7 +158,7 @@ endif()
 if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 	add_library(orunners_game STATIC runtime/src/game.c runtime/src/assets.c runtime/src/assets_media.c
 		runtime/src/assets_midi.c runtime/src/game_sound.c runtime/src/game_tests.c runtime/src/video_devices.c runtime/src/devices.c
-		runtime/src/layer_memories.c runtime/src/json.c runtime/src/png.c runtime/src/inflate.c ${ORUNNERS_DECOMPILED})
+		runtime/src/layer_memories.c runtime/src/region.c runtime/src/json.c runtime/src/png.c runtime/src/inflate.c ${ORUNNERS_DECOMPILED})
 	set_source_files_properties(${ORUNNERS_DECOMPILED} runtime/src/game_tests.c PROPERTIES COMPILE_OPTIONS "${ORUNNERS_BYTE_ORDER_FLAGS}")
 	target_include_directories(orunners_game PUBLIC runtime/include ${ORUNNERS_DECOMPILED_DIR})
 	target_link_libraries(orunners_game PUBLIC s32runtime)
@@ -170,7 +177,7 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 	endif()
 
 	if(TARGET orunners_assets)
-		add_dependencies(orunners_game orunners_assets)    # (what runs the game runs on the assets of its symbols)
+		add_dependencies(orunners_game orunners_assets orunners_region_assets)    # (what runs the game runs on the assets of its symbols)
 	endif()
 
 	add_executable(orunners_game_headless ports/headless/main.c)

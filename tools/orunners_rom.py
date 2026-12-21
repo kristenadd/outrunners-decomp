@@ -11,11 +11,26 @@ Files are identified by CRC32 + SHA1, not by name: dumps circulate with the curr
 Region layouts follow ROM_START( orunners ) in MAME src/mame/sega/segas32.cpp (BSD-3-Clause).
 """
 import hashlib
+import os
 import zipfile
 import zlib
 from pathlib import Path
 
 SET_NAME = "orunners"
+
+# The three versions of the program, a pair of code chips each: the World set's own (EUROPA), and its clones
+# orunnersu (U.S.A.) and orunnersj (JAPAN), which MAME keeps in the World set's .zip too (their folders there)
+# or in their own .zip. Everything else is the same chips. ORUNNERS_REGION picks the one the tools work on, the
+# World one by default
+REGIONS = {
+    "world": ("epr-15620.ic37", "epr-15621.ic40"),
+    "usa": ("epr-15618.ic37", "epr-15619.ic40"),
+    "japan": ("epr-15616.ic37", "epr-15617.ic40"),
+}
+REGION = os.environ.get("ORUNNERS_REGION", "world").lower()
+if REGION not in REGIONS:
+    raise SystemExit(f"ORUNNERS_REGION: '{REGION}' is none of " + ", ".join(REGIONS))
+CODE_CHIPS = REGIONS[REGION]
 
 # MAME name -> (crc32, sha1, size)
 ROM_FILES = {
@@ -36,14 +51,20 @@ ROM_FILES = {
     "mpr-15547.ic41": ("edcb2a43", "f0bcfcc749ca0267f85bf9838164869912944d00", 0x200000),
     "mpr-15551.ic1": ("4894bc73", "351f5c03fb430fd87df915dfe3a377b5ada622c4", 0x200000),
     "mpr-15552.ic2": ("1c4b5e73", "50a8e9a200575a3522a51bf094aa0e87b90bb0a3", 0x200000),
+    "epr-15618.ic37": ("25647f76", "9f882921ebb2f078350295c322b263f75812c053", 0x020000),
+    "epr-15619.ic40": ("2a558f95", "616ec0a7b251da61a49b933c58895b1a4d39417a", 0x020000),
+    "epr-15616.ic37": ("fb550545", "2f2c36843b115f5417e1f2ccd4a34ebf91265190", 0x020000),
+    "epr-15617.ic40": ("6bb741e0", "d92087a2c0b6de4287e569eecf9758615a85d1eb", 0x020000),
 }
+# the files the region needs: the other regions' code chips are not
+NEEDED = sorted(set(ROM_FILES) - {chip for region, chips in REGIONS.items() if region != REGION for chip in chips})
 
 # Windows of the V70 program image with unique content; the rest are mirrors. The two code chips make
 # 256 KB that ROM_LOAD32_WORD_x4 repeats four times over 0x000000-0x0FFFFF, and the bus shows the first
 # MB again at 0xF00000 (the reset vector, 0xFFFFF0). The code refers to the first copy: boot jumps to
 # 0x000006 and points the vector table (SBR) at 0x03F000.
 PROGRAM_AREAS = [
-    (0x000000, 0x040000),  # epr-15620.ic37 + epr-15621.ic40, a 16-bit word of each in every 32-bit word
+    (0x000000, 0x040000),  # the region's code chips (epr-15620.ic37 + epr-15621.ic40), a 16-bit word of each in every 32-bit word
     (0x100000, 0x200000),  # mpr-15538.ic36 + mpr-15539.ic39, the same way
 ]
 
@@ -66,13 +87,17 @@ def read_files(source):
 
 def identify_set(source):
     """Return ({mame_name: bytes}, [report lines]), matching every file by its hashes. A folder that holds
-    none of the set's files loose is read through the first .zip in it that does."""
+    none of the set's files loose is read through the .zips in it that do (the World set's, and a clone's
+    with the region's code chips)."""
     found, report = _identify(source)
     if not found and Path(source).is_dir():
+        report = []
         for archive in sorted(Path(source).glob("*.zip")):
-            found, report = _identify(archive)
-            if found:
-                break
+            more, lines = _identify(archive)
+            if more:
+                found.update({name: data for name, data in more.items() if name not in found})
+                report += [line for line in lines if not line.startswith("MISSING")]
+        report += [f"MISSING {name}" for name in NEEDED if name not in found]
     return found, report
 
 
@@ -88,17 +113,18 @@ def _identify(source):
             report.append(f"OK      {original_name:20} = {mame_name}")
         else:
             report.append(f"--      {original_name:20} not part of the set (crc {crc})")
-    for mame_name in sorted(set(ROM_FILES) - set(found)):
-        report.append(f"MISSING {mame_name}")
+    for mame_name in NEEDED:
+        if mame_name not in found:
+            report.append(f"MISSING {mame_name}")
     return found, report
 
 
 def load_set(source):
     """Like identify_set, but stops when a file is missing."""
     found, _ = identify_set(source)
-    missing = sorted(set(ROM_FILES) - set(found))
+    missing = [name for name in NEEDED if name not in found]
     if missing:
-        raise SystemExit(f"The '{SET_NAME}' ROM set is incomplete. Missing: " + ", ".join(missing))
+        raise SystemExit(f"The '{SET_NAME}' ROM set ({REGION}) is incomplete. Missing: " + ", ".join(missing))
     return found
 
 
@@ -119,10 +145,22 @@ def interleave32(low, high):
     return result
 
 
+# Code of a region's that the game's C has written by hand (runtime/src/regions.c) and the tools read as the World's
+# function in its place: orunnersj's power on types a warning out keeping where it is in the text layer's own cells
+# (game_mode_power_on), which the C keeps as cells; the tools read it as the World's (game mode 2 and the title:
+# "mov.w #2, 80[R25]", "jmp 1000"). Only the tools' image has it: the reference runs the ROM as it is
+# (runtime/src/rom_set.c)
+HAND_WRITTEN = {
+    "japan": [(0x001440, bytes.fromhex("2d80e2398000" "d6f300100000"))],
+}
+
+
 def build_program(rom):
     """mainpcb:maincpu region (2 MB, little endian) as the V70 sees it at 0x000000-0x1FFFFF."""
     image = bytearray(0x200000)
-    code = interleave32(rom["epr-15620.ic37"], rom["epr-15621.ic40"])
+    code = interleave32(rom[CODE_CHIPS[0]], rom[CODE_CHIPS[1]])
+    for address, replacement in HAND_WRITTEN.get(REGION, []):
+        code[address:address + len(replacement)] = replacement
     image[0x000000:0x100000] = code * 4
     image[0x100000:0x200000] = interleave32(rom["mpr-15538.ic36"], rom["mpr-15539.ic39"])
     return bytes(image)
@@ -179,7 +217,7 @@ def chips_from_regions(regions):
         return low, high
 
     chips = {}
-    chips["epr-15620.ic37"], chips["epr-15621.ic40"] = lanes32(program, 0x000000, 0x020000)
+    chips[CODE_CHIPS[0]], chips[CODE_CHIPS[1]] = lanes32(program, 0x000000, 0x020000)
     chips["mpr-15538.ic36"], chips["mpr-15539.ic39"] = lanes32(program, 0x100000, 0x080000)
     chips["mpr-15548.ic3"] = tiles[0::2]
     chips["mpr-15549.ic11"] = tiles[1::2]

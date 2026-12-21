@@ -1,7 +1,8 @@
 #!/bin/bash
 # Name:        build.sh
 # Description: builds the game for Android (ports/android) as an APK for 32-bit ARM (armeabi-v7a), with the assets
-#              taken out of the player's ROM set inside it, with the Android SDK's command-line tools (no Gradle)
+#              taken out of the player's ROM set inside it (and the U.S.A. and Japan programs' data, when the set has
+#              their chips), with the Android SDK's command-line tools (no Gradle)
 #
 # license:BSD-3-Clause
 #
@@ -29,6 +30,8 @@ mkdir -p "$out"
 
 # 1. The assets, out of the ROM set (what is missing or out of date)
 "$python" "$root/extract_assets.py" --into "$out/assets" "$rom"
+# (and the program data of the other regions whose code chips the set has: orunnersu, orunnersj; tools/regions)
+PYTHON="$python" "$python" "$root/tools/regions/assets.py" --into "$out/assets" "$rom"
 rm -rf "$apk_assets"
 mkdir -p "$apk_assets/orunners"
 (cd "$out/assets" && find . -type f ! -name '.*' | sed 's|^\./||' | LC_ALL=C sort) > "$out/files.txt"

@@ -1,0 +1,28 @@
+# orunnersj (JAPAN): what its program has that the World's has not, at its own addresses, in symbols.txt's format.
+# A line here takes the place of symbols.txt's line of the same kind and name (region_symbols.py); "- TEXT" takes
+# out the lines that start with TEXT.
+
+# Game mode 0, the power on: the World's goes on to the title at once; this one types a warning out first (written
+# by hand, runtime/src/regions.c; the tools read the World's in its place: tools/orunners_rom.py's HAND_WRITTEN)
+comment game_mode_power_on Game mode 0 (the first frame after start-up), JAPAN: types out on the text layer, a character a frame with a cursor after it (cell 605F), the warning power_on_warning_text holds (WARNING, THIS GAME IS TO BE USED ONLY IN JAPAN...), keeping where it is in the text layer's cells off the screen (31FE00: the text's place, the cell's, the colour or a timer, the cursor's blink, its step); then the cursor blinks every 6 frames for 180 frames, a fade out on both screens, and both screens go on to game mode 2 (game_mode_title) with the text layer cleared. Written by hand (runtime/src/regions.c).
+001558  data  power_on_warning_text   # the warning game_mode_power_on types out, a line at a time: the line's first cell (the low half of its text layer address, 31F000-31FFFF), its colour (the cells' high byte), its characters closed by 0; the last line's cell 0
+
+# The graphics of the Japanese texts: other animations than the World's
+- constant automatic_panel_show 2BD AUTOMATIC_PANEL
+constant automatic_panel_show 2BB AUTOMATIC_PANEL
+- constant manual_panel_show 2BE MANUAL_PANEL
+constant manual_panel_show 2BC MANUAL_PANEL
+- constant route_map_wait_banner_show 28D WAIT_A_MINUTE_BANNER
+constant route_map_wait_banner_show 26B WAIT_A_MINUTE_BANNER
+- constant select_car_heading_show 2B5 SELECT_CAR_HEADING
+constant select_car_heading_show 2A3 SELECT_CAR_HEADING
+- constant shift_up_hint_update E SHIFT_UP_HINT
+constant shift_up_hint_update F SHIFT_UP_HINT
+- constant transmission_label_start_automatic 2C1 NOVICE_LABEL
+constant transmission_label_start_automatic 2BF NOVICE_LABEL
+- constant transmission_label_start_manual 2C9 GEARS_LABEL
+constant transmission_label_start_manual 2C8 GEARS_LABEL
+- constant waiting_banner_show 28B WAITING_BANNER
+constant waiting_banner_show 26A WAITING_BANNER
+- constant waiting_banner_show 28D WAIT_A_MINUTE_BANNER
+constant waiting_banner_show 26B WAIT_A_MINUTE_BANNER

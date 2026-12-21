@@ -1,0 +1,3 @@
+# Names the alignment cannot place in orunnersj (JAPAN): each table found by its first entry, the World's moved
+ending_actors                                014CE8   # ending_actor_lists' first pointer
+credit_display_state_jumps                   01ACE8   # 01ACF4: the World's 01AA18 moved

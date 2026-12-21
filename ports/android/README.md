@@ -20,7 +20,8 @@ Without an argument it takes the ROM set from `rom/`, as the desktop build does.
 `build/android/OutRunners.apk` (package `io.github.cheviman.outrunners`), for `armeabi-v7a`, signed with a key of
 its own (`ports/android/debug.keystore`, made the first time and not committed). No Gradle.
 
-The APK carries the game's assets, taken out of your ROM set (about 18 MB). It is your own copy: don't hand it out.
+The APK carries the game's assets, taken out of your ROM set (about 20 MB, with the USA and Japan programs' data
+when the set has their chips). It is your own copy: don't hand it out.
 
 ```bash
 adb install -r build/android/OutRunners.apk
@@ -58,6 +59,12 @@ settings) and the bookkeeping (`orunners.bookkeeping`: the course records, credi
 Every extra is optional. Strings, ints and booleans are all accepted (`--es`, `--ei`, `--ez`). An extra that is
 left out keeps what was there.
 
+### Region
+
+| Extra | Values | Default | What it does |
+|---|---|---|---|
+| `region` | `world`, `usa`, `japan` | `world` | Which version of the program runs. `world` is the set's own (OUTRUNNERS EUROPA: km/h, 9 credits). `usa` is orunnersu: the speed in **mph**, a screen of its own between power-on and the title, up to 24 credits. `japan` is orunnersj: a warning typed out at power-on, and the car select's texts in Japanese. The USA and Japan programs need their code chips in the ROM set when the APK is built (the World set's .zip from MAME has them, or `orunnersu.zip` / `orunnersj.zip` beside it). Each region keeps its own settings and records (`orunners_usa.eeprom`...), since each region's program resets another's settings to its defaults. |
+
 ### Display
 
 | Extra | Values | Default | What it does |
@@ -79,8 +86,7 @@ as the game would, then the extras.
 | `free_play` (or `freeplay`) | `1`/`true`/`on`, `0`/`false`/`off` | COIN ASSIGNMENTS: FREE PLAY | Free play: START starts a game with no coin. Off sets one coin, one credit (the game's default). |
 | `attract_sound` | `1`/`on`, `0`/`off` | ADVERTISE SOUND | Sound in the attract mode. The game's default is off; this port's is on (written on the first start, into the new EEPROM); after that the game's test mode or this extra decides. |
 
-**Speed units:** this program's speedometer only shows km/h. The `orunners` set's program has no units setting and
-draws the km/h graphic itself, so there is no `mph` extra.
+**Speed units:** the program decides them, so they follow the region: km/h for `world` and `japan`, mph for `usa`.
 
 ### For tests and measurements
 
@@ -113,6 +119,7 @@ A Grid Start game sidecar (Grid Start's README has the format), with the setting
     "package": "io.github.cheviman.outrunners",
     "activity": ".OutRunnersActivity",
     "extras": {
+      "region": "${region}",
       "free_play": "${free_play}",
       "difficulty": "${difficulty}",
       "time": "${time}"
@@ -120,6 +127,9 @@ A Grid Start game sidecar (Grid Start's README has the format), with the setting
     "flags": ["clear_task"]
   },
   "options": [
+    { "id": "region", "label": "Region", "default": "world",
+      "values": [ { "label": "World (km/h)", "value": "world" }, { "label": "USA (mph)", "value": "usa" },
+                  { "label": "Japan", "value": "japan" } ] },
     { "id": "free_play", "label": "Free play", "default": "1",
       "values": [ { "label": "On", "value": "1" }, { "label": "Off", "value": "0" } ] },
     { "id": "difficulty", "label": "Difficulty", "default": "4",

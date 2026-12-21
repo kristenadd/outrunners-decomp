@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* Game mode 2, the title (title_screen_update), by mode_step: 0 the screen cleared (as clear_screen),
    the title's palette (title_palette), title_screen_update started, a fade in (fade 1), the input ring's
@@ -75,7 +76,7 @@ void game_mode_title(void)
 }
 
 /* Game mode 0 (the first frame after start-up): game mode 2 and its first step (game_mode_title). */
-void game_mode_power_on(void)
+static void game_mode_power_on_world(void)
 {
 	screen->game_mode = 2u;
 	screen->mode_step = 0u;
@@ -84,15 +85,300 @@ void game_mode_power_on(void)
 	game_mode_title();
 }
 
+/* Game mode 0 (the first frame after start-up): game mode 2 and its first step (game_mode_title). */
+static void game_mode_power_on_usa(void)
+{
+	screen->game_mode = 1u;
+	screen->mode_step = 0u;
+	screen->game_step = 0u;
+	screen->game_mode_spare = 0u;
+	game_mode_restart();
+}
+
+/* Game mode 0 (the first frame after start-up), JAPAN: types the warning of power_on_warning_text out on the text
+   layer, a character at a time with the cursor (cell 605F: character 5F, colour 30) in the cell after it, then
+   blinks the cursor every 6 frames for 180 frames, fades both screens out, and both go on to game mode 2
+   (game_mode_title) with the text layer cleared. Both screens' tasks run it, so it types a character for each
+   of them a frame. The warning is lines of: the line's first cell (the low half of its address on the text layer,
+   31F000 on), its colour byte (the cells' high byte), its characters closed by 0; a cell 0 after the last.
+   Written by hand (tools/orunners_rom.py's HAND_WRITTEN): it keeps where it is in the text layer's own cells off the
+   screen, row 28 (31FE00-31FE0B), as the original does, each cell the chip's word (video_text_cell_word): the text's
+   address (two cells), the next cell's address (two), the line's cells' word (the colour byte above the last
+   character) and then the frames left of the blinking, and the frames to the cursor's next blink with the step
+   above them. So a clear of the text layer (clear_text_layer, the test mode's) starts it again, as the original. */
+#define POWER_ON_PLACES 0x700u    /* the cell at 31FE00: TEXT_CELL(0, 28) */
+
+static uint16_t power_on_word(uint32_t number)
+{
+	return video_text_cell_word(&video->text_layer[POWER_ON_PLACES + number]);
+}
+
+static void power_on_set_word(uint32_t number, uint16_t word)
+{
+	video_text_word(&video->text_layer[POWER_ON_PLACES + number], word);
+}
+
+/* the cell at a text layer address (31F000 on) */
+static struct text_cell *power_on_cell(uint32_t address)
+{
+	return &video->text_layer[(address - 0x31F000u) / 2u];
+}
+
+/* types the line's next character at R10 (the text's address) into the cell at R11 with the word R0's colour,
+   the cursor after it, and keeps all three; at the line's end takes the cursor away and goes on with the next
+   line (0014AE-0014E0); after the last, step 2 with its counts (0014E2). Returns 1 when typed out */
+static int power_on_type(uint32_t text, uint32_t cell, uint16_t word)
+{
+	for (;;)
+	{
+		const uint8_t character = data_at(text++)[0];
+
+		if (character != 0u)
+		{
+			word = (uint16_t)((word & 0xFF00u) | character);
+			video_text_word(power_on_cell(cell), word);
+			cell += 2u;
+			video_text_word(power_on_cell(cell), 0x605Fu);
+			power_on_set_word(0, (uint16_t)text);
+			power_on_set_word(1, (uint16_t)(text >> 16));
+			power_on_set_word(2, (uint16_t)cell);
+			power_on_set_word(3, (uint16_t)(cell >> 16));
+			power_on_set_word(4, word);
+			return 0;
+		}
+		video_text_word(power_on_cell(cell), 0u);
+		/* 0014CF: the next line: its first cell (the low half of the address), its colour byte */
+		{
+			const uint8_t *line = data_at(text);
+			const uint16_t place = (uint16_t)(line[0] | line[1] << 8);
+
+			text += 2u;
+			if (place == 0u)
+			{
+				power_on_set_word(4, 0xB4u);
+				power_on_set_word(5, (uint16_t)((power_on_word(5) & 0xFF00u) + 0x100u) | 6u);
+				return 1;
+			}
+			cell = (cell & 0xFFFF0000u) | place;
+			word = (uint16_t)(data_at(text++)[0] << 8);
+			power_on_set_word(4, word);
+		}
+	}
+}
+
+static void game_mode_power_on_japan(void)
+{
+	uint32_t text = 0;
+	uint16_t steps = 0;
+
+	switch (screen->mode_step)
+	{
+	case 0:
+		screen->mode_step++;
+		return;
+	}
+	switch (power_on_word(5) >> 8)
+	{
+	case 0:
+		clear_text_layer();
+		game->video_registers[0] |= 0x8000u;
+		world->send_video_registers = 0xFFu;
+		power_on_set_word(5, 0x100u);
+		program_data_address(power_on_warning_text, &text);
+		/* (as the line's end before the first line: 0014CF with R10 the text, R11 31F000) */
+		{
+			const uint16_t place = (uint16_t)(power_on_warning_text[0] | power_on_warning_text[1] << 8);
+			uint16_t word;
+
+			if (place == 0u)
+				break;
+			word = (uint16_t)(power_on_warning_text[2] << 8);
+			power_on_set_word(4, word);
+			if (!power_on_type(text + 3u, 0x31F000u | place, word))
+				return;
+		}
+		break;
+	case 1:
+		text = power_on_word(0) | (uint32_t)power_on_word(1) << 16;
+		if (!power_on_type(text, power_on_word(2) | (uint32_t)power_on_word(3) << 16, power_on_word(4)))
+			return;
+		break;
+	case 3:
+		game->screen_1.fade_kind = 0u;
+		game->screen_1.flags |= 1u;
+		game->screen_2.fade_kind = 0u;
+		game->screen_2.flags |= 1u;
+		power_on_set_word(5, (uint16_t)(power_on_word(5) + 0x100u));
+		return;
+	case 4:
+		if ((screen->flags & 1u) != 0u)
+			return;
+		game->video_registers[0] &= 0x7FFFu;
+		world->send_video_registers = 0xFFu;
+		game->screen_1.game_mode = 2u;
+		game->screen_1.mode_step = 0u;
+		game->screen_1.game_step = 0u;
+		game->screen_1.game_mode_spare = 0u;
+		game->screen_2.game_mode = 2u;
+		game->screen_2.mode_step = 0u;
+		game->screen_2.game_step = 0u;
+		game->screen_2.game_mode_spare = 0u;
+		clear_text_layer();
+		return;
+	case 2:
+		break;
+	default:
+		return;
+	}
+	/* 0014F1: step 2, the cursor's blink every 6 frames, for the frames the word counts */
+	steps = power_on_word(5);
+	if ((uint8_t)(steps - 1u) == 0u)
+	{
+		const uint32_t cell = power_on_word(2) | (uint32_t)power_on_word(3) << 16;
+
+		video_text_word(power_on_cell(cell), (uint16_t)(video_text_cell_word(power_on_cell(cell)) ^ 0x605Fu));
+		power_on_set_word(5, (uint16_t)((steps & 0xFF00u) | 6u));
+	}
+	else
+		power_on_set_word(5, (uint16_t)(steps - 1u));
+	power_on_set_word(4, (uint16_t)(power_on_word(4) - 1u));
+	if (power_on_word(4) == 0u)
+		power_on_set_word(5, (uint16_t)(power_on_word(5) + 0x100u));
+}
+
+/* game_mode_power_on: the region's (game_region): game_mode_power_on_world, game_mode_power_on_usa, game_mode_power_on_japan */
+void game_mode_power_on(void)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		game_mode_power_on_usa();
+		return;
+	case REGION_JAPAN:
+		game_mode_power_on_japan();
+		return;
+	default:
+		game_mode_power_on_world();
+		return;
+	}
+}
+
 /* Game mode 1 (after the ranking, game_mode_ranking, and after the test mode): game mode 2 and its first
    step (game_mode_title). */
-void game_mode_restart(void)
+static void game_mode_restart_world(void)
 {
 	screen->game_mode = 2u;
 	screen->mode_step = 0u;
 	screen->game_step = 0u;
 	screen->game_mode_spare = 0u;
 	game_mode_title();
+}
+
+/* Game mode 1 (after start-up, game_mode_power_on, the ranking, game_mode_ranking, and the test mode),
+   U.S.A.: each frame attract_lamps_update, and while no text scrolls on the LCD (screen lcd_scroll) the
+   LCD's text by the seat's credits (seat_credits[0] for screen 1, seat_credits[1] for screen 2: credits
+   or coin units) or free play (free_play), as coin_prompt_update's (coin_prompt_lcd_texts). By
+   mode_step: 0 the objects, the tile layers and the sprite groups cleared (clear_objects,
+   reset_tile_layers, clear_sprite_group_count), cleared_on_race_over switched (0 and FF in turn: 0014D6
+   "not.b R0, 2E[R24]"), the screen's background (set_up_background with restart_backgrounds by it: the
+   first or the second in turn), mode_timer 150 frames, a fade in (fade_kind 1, flags bit 0); 1 counts
+   mode_timer down, then a fade out; 2 when the fade is over, game mode 2 and its first step
+   (game_mode_title), as the World's game mode 1. */
+static void game_mode_restart_usa(void)
+{
+	uint32_t carry = 0;
+	uint8_t r0 = 0, r1 = 0;
+	uint32_t r0_2 = 0;
+	const struct background_setup *background_setup = NULL;
+	uint8_t t1 = 0;
+	uint16_t mode_timer = 0;
+
+	attract_lamps_update();
+	if (host_of(screen)->lcd_scroll == NULL && screen->lcd_scroll_spaces == 0u)
+	{
+		r0 = game->eeprom.settings.free_play;
+		switch (screen->index)
+		{
+		case 0:
+			r0 |= game->seat_credits[0].credits;
+			r1 = game->seat_credits[0].coin_units;
+			break;
+		case 1:
+			r0 |= game->seat_credits[1].credits;
+			r1 = game->seat_credits[1].coin_units;
+			break;
+		}
+		carry = r0 > 0u;
+		r0_2 = carry;
+		t1 = r0_2 * 2u;
+		r0_2 = t1;
+		if (t1 == 0u)
+		{
+			carry = r1 > 0u;
+			r0_2 = (uint8_t)(r0_2 + carry);
+		}
+		host_of(screen)->lcd_scroll_request = coin_prompt_lcd_texts[r0_2];
+	}
+	switch (screen->mode_step)
+	{
+	case 0:
+		break;
+	case 1:
+		mode_timer = screen->mode_timer;
+		screen->mode_timer = mode_timer - 1u;
+		if (mode_timer == 1u)
+		{
+			screen->fade_kind = 0u;
+			screen->flags |= 1u;
+			screen->mode_step++;
+		}
+		return;
+	case 2:
+		if ((screen->flags & 1u) != 0u)
+			return;
+		screen->game_mode = 2u;
+		screen->mode_step = 0u;
+		screen->game_step = 0u;
+		screen->game_mode_spare = 0u;
+		reset_tile_layers();
+		return;
+	}
+	clear_objects();
+	reset_tile_layers();
+	clear_sprite_group_count();
+	r0_2 = world->cleared_on_race_over;
+	world->cleared_on_race_over = ~r0_2;
+	background_setup = &restart_backgrounds[(uint8_t)(r0_2 + 1u)];
+	set_up_background(background_setup);
+	screen->mode_timer = 0x96u;
+	screen->fade_kind = 1u;
+	screen->flags |= 1u;
+	screen->mode_step++;
+}
+
+/* Game mode 1 (after the ranking, game_mode_ranking, and after the test mode): game mode 2 and its first
+   step (game_mode_title). */
+static void game_mode_restart_japan(void)
+{
+	screen->game_mode = 2u;
+	screen->mode_step = 0u;
+	screen->game_step = 0u;
+	screen->game_mode_spare = 0u;
+	game_mode_title();
+}
+
+/* game_mode_restart: the region's (game_region): game_mode_restart_world, game_mode_restart_usa */
+void game_mode_restart(void)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		game_mode_restart_usa();
+		return;
+	default:
+		game_mode_restart_world();
+		return;
+	}
 }
 
 /* Game mode 3, the presentation of a car (car_presentation_update), by mode_step: 0 the screen cleared

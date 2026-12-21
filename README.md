@@ -53,7 +53,9 @@ cmake --build build/cmake --config Release
 build/bin/orunners
 ```
 
-The build extracts the assets from your ROM set into `build/bin/assets`. Arrows: wheel, gas and brake; Q/A: gears;
+The build extracts the assets from your ROM set into `build/bin/assets`, with the U.S.A. and Japan programs' data
+when the set has their chips (MAME's `orunners.zip` keeps them; `--region usa` or `--region japan` runs them: mph, and
+each region's own screens; [docs/details.md](docs/details.md#regions)). Arrows: wheel, gas and brake; Q/A: gears;
 5/6: coins; 1/2: start; F2: test; Escape: quit. A game controller per player works too.
 
 On Android (the Arcade1Up Ridge Racer cabinet, 32-bit ARM), `ports/android/build.sh` builds an APK: see

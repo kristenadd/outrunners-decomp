@@ -1,0 +1,15 @@
+# orunnersu (U.S.A.): what its program has that the World's has not, at its own addresses, in symbols.txt's
+# format. A line here takes the place of symbols.txt's line of the same kind and name (region_symbols.py).
+
+# Game mode 1 (after start-up, the ranking and the test mode): the World's goes on to the title at once; this
+# one shows a screen of its own first, then goes on as the World's (its last step falls into the same code)
+00144C  func  game_mode_restart
+001468  table restart_seat_jumps  u32   # game_mode_restart jumps through it by screen index (001461 "mov.w 1468[PC](R1), R1", 001466 "jmp [R1]"): 001470 00147C, each the seat's credits (seat_credits[0], seat_credits[1]) or-ed with free_play
+0014B4  table restart_step_jumps  u32   # game_mode_restart jumps through it by mode_step (0014AA "mov.w 14B4[PC](R0), R0", 0014AF "jmp [R0]"): 0014C0 001505 00151C
+001530  table restart_backgrounds  background_setup   # game_mode_restart 0014E0 "movea.w 1530[PC](R0), R19" by cleared_on_race_over, which game_mode_restart switches between 0 and FF (R0 = 0 or 1 x 20), for set_up_background: backgrounds 5E and 5D
+comment game_mode_restart Game mode 1 (after start-up, game_mode_power_on, the ranking, game_mode_ranking, and the test mode), U.S.A.: each frame attract_lamps_update, and while no text scrolls on the LCD (screen lcd_scroll) the LCD's text by the seat's credits (seat_credits[0] for screen 1, seat_credits[1] for screen 2: credits or coin units) or free play (free_play), as coin_prompt_update's (coin_prompt_lcd_texts). By mode_step: 0 the objects, the tile layers and the sprite groups cleared (clear_objects, reset_tile_layers, clear_sprite_group_count), cleared_on_race_over switched (0 and FF in turn: 0014D6 "not.b R0, 2E[R24]"), the screen's background (set_up_background with restart_backgrounds by it: the first or the second in turn), mode_timer 150 frames, a fade in (fade_kind 1, flags bit 0); 1 counts mode_timer down, then a fade out; 2 when the fade is over, game mode 2 and its first step (game_mode_title), as the World's game mode 1.
+
+# The speed's unit after the speedometer: mph (the World's km/h is animation 10)
+- constant speed_unit_update 10 SPEED_UNIT_KMH
+constant speed_unit_update 11 SPEED_UNIT_MPH   # the mph after the speed (00C1DF "mov.w #11, R9"), where the World's draws km/h (10)
+comment speed_unit_update The mph after the speed: state 0 sets it up (animation 11 at 127, CE), 1 draws it.

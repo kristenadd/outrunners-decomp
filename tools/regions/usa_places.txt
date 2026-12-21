@@ -1,0 +1,3 @@
+# Names the alignment cannot place in orunnersu (U.S.A.): each table found by its first entry, the World's moved
+test_mode_coin_assignments_item_jumps        01E1E0   # 01DF5A 01E0... : the World's 01DE56 moved
+test_mode_coin_assignments_manual_item_jumps 01E1EC   # 01E155: the World's 01E04F moved

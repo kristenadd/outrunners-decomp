@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* Enters the test mode (reset calls it once when test_mode_on says the test mode is on): turns the link
    board off, clears the tilemaps and the sprite lists (init_video, init_sprite_lists), clears both
@@ -1649,7 +1650,7 @@ void test_mode_coin_assignments_manual_run(void)
    adds a coin for every bonus_adder counted (the rest carried on), and the credits (at most 9) show as
    two digits (test_mode_draw_two_digits) with what is left over as a fraction of a credit in the font's
    fraction characters. */
-void test_mode_coin_assignments_manual_draw(void)
+static void test_mode_coin_assignments_manual_draw_world(void)
 {
 	uint8_t colours_2 = 0;
 	uint16_t colours = 0;
@@ -1735,6 +1736,208 @@ void test_mode_coin_assignments_manual_draw(void)
 		}
 		rows_left--;
 	} while (rows_left != 0u);
+}
+
+/* Draws the manual coin setting: coins_per_credit (N COIN(S) 1 CREDIT), the bonus_adder (N COINS GIVE 1
+   EXTRA COIN, NO BONUS ADDER, or FREE PLAY when negative), the first_chute_multiplier (1 COIN COUNTS AS
+   N COIN(S)), and the table of what 1 to 9 coins give: each coin counts as the multiplier, the bonus
+   adds a coin for every bonus_adder counted (the rest carried on), and the credits (at most 9) show as
+   two digits (test_mode_draw_two_digits) with what is left over as a fraction of a credit in the font's
+   fraction characters. */
+static void test_mode_coin_assignments_manual_draw_usa(void)
+{
+	uint8_t colours_2 = 0;
+	uint16_t colours = 0;
+	uint32_t bonus_rest = 0, coins_for_bonus = 0, coins_for_credit = 0, counted_coins = 0, credits = 0, digit_count = 0, leftover_coins = 0, multiplier = 0, numerator = 0, plural_offset = 0, rows_left = 0, shown_bonus = 0, shown_multiplier = 0, toward_bonus = 0;
+	const struct test_mode_text_line *text = NULL;
+	struct text_cell *cell = NULL;
+	uint32_t saved_leftover_coins = 0;
+
+	current.settings = &game->eeprom;
+	cell = &video->text_layer[TEXT_CELL(23, 8)];
+	coins_for_credit = game->eeprom.settings.coins_per_credit;
+	colours = 0x3232u;
+	digit_count = 1u;
+	plural_offset = 6u;
+	cell = test_mode_draw_count(coins_for_credit, colours, digit_count, plural_offset, cell);
+	shown_bonus = game->eeprom.settings.bonus_adder;
+	if ((int8_t)shown_bonus > 0)
+	{
+		cell = &video->text_layer[TEXT_CELL(15, 10)];
+		colours_2 = 0x32u;
+		digit_count = 1u;
+		test_mode_draw_number(shown_bonus, colours_2, digit_count, cell);
+		text = bonus_adder_text;
+		test_mode_draw_texts(text);
+	}
+	else if ((int8_t)shown_bonus < 0)
+	{
+		text = bonus_free_play_text;
+		test_mode_draw_texts(text);
+	}
+	else
+	{
+		text = no_bonus_adder_text;
+		test_mode_draw_texts(text);
+	}
+	cell = &video->text_layer[TEXT_CELL(32, 12)];
+	shown_multiplier = game->eeprom.settings.first_chute_multiplier;
+	colours = 0x3232u;
+	digit_count = 1u;
+	plural_offset = 6u;
+	cell = test_mode_draw_count(shown_multiplier, colours, digit_count, plural_offset, cell);
+	cell = &video->text_layer[TEXT_CELL(2, 15)];
+	coins_for_credit = game->eeprom.settings.coins_per_credit;
+	coins_for_bonus = (int8_t)game->eeprom.settings.bonus_adder;
+	multiplier = game->eeprom.settings.first_chute_multiplier;
+	counted_coins = 0u;
+	toward_bonus = 0u;
+	rows_left = 9u;
+	do
+	{
+		counted_coins += multiplier;
+		if ((int32_t)coins_for_bonus > 0)
+		{
+			toward_bonus += multiplier;
+			bonus_rest = 0u;
+			divux_pair(coins_for_bonus, &toward_bonus, &bonus_rest);
+			counted_coins += toward_bonus;
+			toward_bonus = bonus_rest;
+		}
+		credits = counted_coins;
+		leftover_coins = 0u;
+		divux_pair(coins_for_credit, &credits, &leftover_coins);
+		if ((uint8_t)credits >= 0x18u)
+		{
+			credits = (credits & ~0xFFu) | 0x18u;
+			leftover_coins = 0u;
+		}
+		saved_leftover_coins = leftover_coins;
+		cell = test_mode_draw_two_digits(credits, cell);
+		numerator = saved_leftover_coins;
+		if (numerator != 0u)
+		{
+			video_text(cell, numerator + 0x7Fu, 0x35u);
+			cell++;
+			video_text(cell, coins_for_credit + 0x86u, 0x35u);
+			cell++;
+		}
+		else
+		{
+			video_text(cell, 0x20u, 0u);
+			video_text(&cell[1], 0x20u, 0u);
+			cell += 2;
+		}
+		rows_left--;
+	} while (rows_left != 0u);
+}
+
+/* Draws the manual coin setting: coins_per_credit (N COIN(S) 1 CREDIT), the bonus_adder (N COINS GIVE 1
+   EXTRA COIN, NO BONUS ADDER, or FREE PLAY when negative), the first_chute_multiplier (1 COIN COUNTS AS
+   N COIN(S)), and the table of what 1 to 9 coins give: each coin counts as the multiplier, the bonus
+   adds a coin for every bonus_adder counted (the rest carried on), and the credits (at most 9) show as
+   two digits (test_mode_draw_two_digits) with what is left over as a fraction of a credit in the font's
+   fraction characters. */
+static void test_mode_coin_assignments_manual_draw_japan(void)
+{
+	uint8_t colours_2 = 0;
+	uint16_t colours = 0;
+	uint32_t bonus_rest = 0, coins_for_bonus = 0, coins_for_credit = 0, counted_coins = 0, credits = 0, digit_count = 0, leftover_coins = 0, multiplier = 0, numerator = 0, plural_offset = 0, rows_left = 0, shown_bonus = 0, shown_multiplier = 0, toward_bonus = 0;
+	const struct test_mode_text_line *text = NULL;
+	struct text_cell *cell = NULL;
+	uint32_t saved_leftover_coins = 0;
+
+	current.settings = &game->eeprom;
+	cell = &video->text_layer[TEXT_CELL(23, 8)];
+	coins_for_credit = game->eeprom.settings.coins_per_credit;
+	colours = 0x3232u;
+	digit_count = 1u;
+	plural_offset = 6u;
+	cell = test_mode_draw_count(coins_for_credit, colours, digit_count, plural_offset, cell);
+	shown_bonus = game->eeprom.settings.bonus_adder;
+	if ((int8_t)shown_bonus > 0)
+	{
+		cell = &video->text_layer[TEXT_CELL(15, 10)];
+		colours_2 = 0x32u;
+		digit_count = 1u;
+		test_mode_draw_number(shown_bonus, colours_2, digit_count, cell);
+		text = bonus_adder_text;
+		test_mode_draw_texts(text);
+	}
+	else if ((int8_t)shown_bonus < 0)
+	{
+		text = bonus_free_play_text;
+		test_mode_draw_texts(text);
+	}
+	else
+	{
+		text = no_bonus_adder_text;
+		test_mode_draw_texts(text);
+	}
+	cell = &video->text_layer[TEXT_CELL(32, 12)];
+	shown_multiplier = game->eeprom.settings.first_chute_multiplier;
+	colours = 0x3232u;
+	digit_count = 1u;
+	plural_offset = 6u;
+	cell = test_mode_draw_count(shown_multiplier, colours, digit_count, plural_offset, cell);
+	cell = &video->text_layer[TEXT_CELL(2, 15)];
+	coins_for_credit = game->eeprom.settings.coins_per_credit;
+	coins_for_bonus = (int8_t)game->eeprom.settings.bonus_adder;
+	multiplier = game->eeprom.settings.first_chute_multiplier;
+	counted_coins = 0u;
+	toward_bonus = 0u;
+	rows_left = 9u;
+	do
+	{
+		counted_coins += multiplier;
+		if ((int32_t)coins_for_bonus > 0)
+		{
+			toward_bonus += multiplier;
+			bonus_rest = 0u;
+			divux_pair(coins_for_bonus, &toward_bonus, &bonus_rest);
+			counted_coins += toward_bonus;
+			toward_bonus = bonus_rest;
+		}
+		credits = counted_coins;
+		leftover_coins = 0u;
+		divux_pair(coins_for_credit, &credits, &leftover_coins);
+		if ((uint8_t)credits >= 9u)
+		{
+			credits = (credits & ~0xFFu) | 9u;
+			leftover_coins = 0u;
+		}
+		saved_leftover_coins = leftover_coins;
+		cell = test_mode_draw_two_digits(credits, cell);
+		numerator = saved_leftover_coins;
+		if (numerator != 0u)
+		{
+			video_text(cell, numerator + 0x7Fu, 0x35u);
+			cell++;
+			video_text(cell, coins_for_credit + 0x86u, 0x35u);
+			cell++;
+		}
+		else
+		{
+			video_text(cell, 0x20u, 0u);
+			video_text(&cell[1], 0x20u, 0u);
+			cell += 2;
+		}
+		rows_left--;
+	} while (rows_left != 0u);
+}
+
+/* test_mode_coin_assignments_manual_draw: the region's (game_region): test_mode_coin_assignments_manual_draw_world, test_mode_coin_assignments_manual_draw_usa */
+void test_mode_coin_assignments_manual_draw(void)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		test_mode_coin_assignments_manual_draw_usa();
+		return;
+	default:
+		test_mode_coin_assignments_manual_draw_world();
+		return;
+	}
 }
 
 /* Draws R5 (below 100) at text cell R10 as two digits in white (6A), a blank for a 0 tens digit, and

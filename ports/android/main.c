@@ -30,7 +30,9 @@
  *        START + LIVE, 1 s          quit (back to the launcher)
  *    Elsewhere (no such devices), a keyboard or a game controller: as ports/sdl2 has them, and Back quits.
  *
- *    Intent extras (strings), all optional: screen "left" (the default: player 1's), "right" or "both"; filter
+ *    Intent extras (strings), all optional: region "world" (the default: OUTRUNNERS EUROPA, km/h), "usa" (mph, a
+ *    screen before the title, 24 credits) or "japan" (a warning typed out at power on, the texts in Japanese), when
+ *    the APK has its data (the ROM set had its chips: tools/regions), with its own EEPROM and bookkeeping; screen "left" (the default: player 1's), "right" or "both"; filter
  *    "sharp" (the default: whole pixels, smoothed at their edges), "smooth" or "nearest"; stats "1" to log the
  *    frame rate and the time each part of a frame takes (logcat -s OutRunners).
  *    The game's own settings (its test mode's), each kept in its EEPROM from then on; strings, ints or booleans:
@@ -49,6 +51,7 @@
 #include "sound/output.h"
 #include "game/assets.h"
 #include "settings.h"
+#include "game/region.h"
 
 #include <android/asset_manager.h>
 #include <android/log.h>
@@ -1246,8 +1249,21 @@ void android_main(struct android_app *state)
 
 	snprintf(saves, sizeof(saves), "%s", app->activity->internalDataPath);
 	mkdir(saves, 0700);
-	snprintf(eeprom_path, sizeof(eeprom_path), "%s/orunners.eeprom", saves);
-	snprintf(backup_ram_path, sizeof(backup_ram_path), "%s/orunners.bookkeeping", saves);
+	if ((option = intent_option("region")) != NULL)
+	{
+		if (game_region_named(option) >= 0)
+			game_region = (game_region_id)game_region_named(option);
+		else
+			LOG("Unknown region %s: the World's", option);
+		free(option);
+	}
+	{
+		/* (each region's own: a region's program puts its defaults back in another's settings) */
+		const char *suffix = game_region == REGION_WORLD ? "" : game_region == REGION_USA ? "_usa" : "_japan";
+
+		snprintf(eeprom_path, sizeof(eeprom_path), "%s/orunners%s.eeprom", saves, suffix);
+		snprintf(backup_ram_path, sizeof(backup_ram_path), "%s/orunners%s.bookkeeping", saves, suffix);
+	}
 	snprintf(floors_path, sizeof(floors_path), "%s/pedals.txt", saves);
 	snprintf(assets_folder, sizeof(assets_folder), "%s/assets", saves);
 
@@ -1310,7 +1326,11 @@ void android_main(struct android_app *state)
 	{
 		const double start = now_seconds();
 
-		if ((problem = copy_assets(assets_folder)) != NULL || (problem = assets_load(assets_folder)) != NULL)
+		char data_folder[700];
+
+		snprintf(data_folder, sizeof(data_folder), "%s/regions/%s", assets_folder, game_region_name(game_region));
+		if ((problem = copy_assets(assets_folder)) != NULL
+			|| (problem = assets_load_region(assets_folder, game_region == REGION_WORLD ? NULL : data_folder)) != NULL)
 		{
 			LOG("The game cannot start: %s", problem);
 			ANativeActivity_finish(app->activity);

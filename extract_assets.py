@@ -40,6 +40,9 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+# the game's C the data is cut by (its tables' registry, table.c, and its subjects): src/, or another region's
+# (ORUNNERS_DECOMPILED_DIR, as CMake's; tools/regions)
+SOURCE = Path(os.environ["ORUNNERS_DECOMPILED_DIR"]) if os.environ.get("ORUNNERS_DECOMPILED_DIR") else ROOT / "src"
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "core"))
 import asset_formats  # noqa: E402
@@ -369,7 +372,7 @@ def rom_tables(start, end):
     """[(address, name)] of the program's tables the game loads (src/table.c's registry, { "name", 0xADDRESSu,
     &name_data }) in start..end: places where data pieces start, besides symbols.txt's data and table lines.
     src/ram.h has no address of theirs the C does not read."""
-    registry = (ROOT / "src" / "table.c").read_text(encoding="ascii")
+    registry = (SOURCE / "table.c").read_text(encoding="ascii")
     found = [(int(address, 16), name)
              for name, address in re.findall(r'^\t\{ "(\w+)", 0x([0-9A-F]+)u, &\1_data \},', registry, re.M)]
     if not found:
@@ -460,10 +463,10 @@ def extract(asset, data, region_of):
         # what the typed pointers point at, laid out in its piece as its structure, as the code reads it
         segments = typed.pointed_segments(places, data, start, sorted(code + mirrors),
                                           walked_records(places, data, start, sorted(code + mirrors)))
-        game_c = sorted(source for source in (ROOT / "src").rglob("*.c")
+        game_c = sorted(source for source in (SOURCE).rglob("*.c")
                         if "sound" not in source.parts and source.name != "table.c")
         files = data_formats.export(data, start, places, ROOT / asset["formats"], path, sorted(code + mirrors),
-                                    default_group=subjects_of(places, ROOT / "symbols.txt", game_c, ROOT / "src",
+                                    default_group=subjects_of(places, ROOT / "symbols.txt", game_c, SOURCE,
                                                               0x40000),
                                     choose=typed.format_for, segments=segments)
         # the layout says which names are inside another piece, and where
@@ -474,11 +477,11 @@ def extract(asset, data, region_of):
     if kind == "sound_data":
         symbols = ROOT / asset["symbols"]
         places = data_formats.sound_pieces(symbols, asset["size"])
-        sound_c = sorted(source for source in (ROOT / "src" / "sound").glob("*.c") if source.name != "tables.c")
+        sound_c = sorted(source for source in (SOURCE / "sound").glob("*.c") if source.name != "tables.c")
         files = data_formats.export(data, asset["offset"], places, ROOT / asset["formats"], path,
                                     sorted(data_formats.z80_code(data, symbols) + data_formats.kept_pieces(
                                         ROOT / asset["formats"], places, asset["size"])),
-                                    default_group=subjects_of(places, symbols, sound_c, ROOT / "src" / "sound",
+                                    default_group=subjects_of(places, symbols, sound_c, SOURCE / "sound",
                                                               0xA000))
         # the names the pieces give for places, and their offsets in the chip (the game reads the pieces by them)
         from formats import sound_names

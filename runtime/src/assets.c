@@ -2199,8 +2199,13 @@ static int view_address(const void *pointer, uint32_t *address)
 
 const char *assets_load(const char *folder)
 {
+	return assets_load_region(folder, NULL);
+}
+
+const char *assets_load_region(const char *folder, const char *data_folder)
+{
 	assets_problem[0] = 0;
-	if (!read_region(folder, &program) || !read_region(folder, &sound))
+	if (!read_region(data_folder ? data_folder : folder, &program) || !read_region(folder, &sound))
 	{
 		forget_files();
 		return assets_problem;
@@ -2210,15 +2215,22 @@ const char *assets_load(const char *folder)
 		return assets_problem;
 	for (size_t index = 0; index < game_table_count; index++)
 	{
-		const uint8_t *found = find(&program, folded(game_tables[index].address));
+		const uint8_t *found;
 		named_address key;
 		const named_address *named;
 
-		/* (assets that name the table at another address are cut another way: the table the C reads is not
-		   whole there) */
+		/* each table where the assets name it: they are a region's (game/region.h), whose program has its tables
+		   at its own places; else at the World program's place (assets of no names). A region's own table (at 0:
+		   tools/regions/merge.py) is in its assets only, and the other regions' C never reads it */
 		key.name = (char *)game_tables[index].name;
 		named = bsearch(&key, program.names, program.name_count, sizeof(*program.names), by_name);
-		if (!found || (named && folded(named->address) != folded(game_tables[index].address)))
+		if (!named && game_tables[index].address == 0)
+		{
+			*game_tables[index].data = NULL;
+			continue;
+		}
+		found = find(&program, folded(named ? named->address : game_tables[index].address));
+		if (!found)
 		{
 			snprintf(assets_problem, ASSETS_PROBLEM_SIZE, "the assets have no table %s", game_tables[index].name);
 			return assets_problem;
@@ -2239,6 +2251,8 @@ const char *assets_load(const char *folder)
 		uint32_t address = 0;
 		const void *view;
 
+		if (!*table->data)
+			continue;    /* (another region's own table) */
 		if (!program_data_address(*table->data, &address) || !(view = rom_view(table->kind, address)))
 		{
 			snprintf(assets_problem, ASSETS_PROBLEM_SIZE, "the assets have no record of %s at %06X",

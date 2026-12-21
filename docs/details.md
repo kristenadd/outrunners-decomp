@@ -56,6 +56,51 @@ big-endian build, and `--save` records the state as verified after a full run.
 executables: the game's hold none.
 
 
+## Regions
+
+The game runs any of the three versions of its program: the World set's own (`orunners`, OUTRUNNERS EUROPA), the
+U.S.A.'s (`orunnersu`) and Japan's (`orunnersj`). They are one source built three ways: their signatures carry the same
+build time, and their only own chips are the two code chips; everything else (the data chips, the tiles, the sprites,
+the sound) is the same. The port picks one (`--region world|usa|japan`, the Android port's `region` extra).
+
+What the regions do otherwise, as the original programs do:
+
+| | World | U.S.A. | Japan |
+|---|---|---|---|
+| The speed | km/h | **mph** (the speed divided by DA, not 88; the mph graphic; the LCD's digits a place over) | km/h |
+| Power on | the title | a screen of its own first, its background one of two in turn, and after the ranking and the test mode too (game mode 1) | a warning typed out (THIS GAME IS TO BE USED ONLY IN JAPAN...) |
+| Credits | up to 9 | up to 24 | up to 9 |
+| Texts | English | English | Japanese on the car select (other graphics, other places) |
+
+How (`tools/regions/`):
+
+- **Alignment.** `align.py` lines each region's program up with the World's, byte for byte (git's diff of the two
+  images, a byte a line), and moves every World address to its place in the region's. `region_symbols.py` writes the
+  region's `symbols.txt` (and `read_crossings.txt`) so; `usa_places.txt` and `japan_places.txt` place the few tables
+  the alignment cannot (by their first entries), and `usa_symbols.txt` and `japan_symbols.txt` name what only the
+  region has (USA's game mode 1, its mph; Japan's graphics' numbers, its warning). `check_tables.py` checks that every
+  table of pointers starts where it should.
+- **The region's C.** `region.sh REGION COMMAND` runs a tool on the region's program in a root of its own
+  (`build/regions/REGION/root`: the region's symbols, a copy of the tools, the repository's other files), so
+  `tools/decompile.py` writes each region's C the way it writes the World's. Japan's warning keeps where it is in the
+  text layer's own cells, which the C keeps as cells: that one function is written by hand
+  (`hand/japan/game_mode_power_on.c`, keeping its place in the same cells as the chip's words), and the tools read the
+  World's in its place (`tools/orunners_rom.py`'s `HAND_WRITTEN`).
+- **One C.** `merge.py` writes `src/` from the three: a function the regions write alike once; one they write
+  otherwise (13 of 678) as `NAME_world`, `NAME_usa`, `NAME_japan` and a `NAME` that runs the one of `game_region`
+  (`runtime/include/game/region.h`); `ram.h`'s numbers the regions differ in as a choice by the region; every region's
+  tables in `table.c`'s registry. `python tools/regions/src.py` does all of it: the result is `src/`, byte for byte.
+- **The data.** The build takes each region's program data out of its chips into `assets/regions/REGION/data`
+  (`assets.py`, a target of the build when the set has the chips); the loader finds each table by its name there
+  (`assets_load_region`). Each region keeps its own EEPROM and bookkeeping (`orunners_usa.eeprom`...): a region's
+  program takes another's settings for a new program's and puts its defaults back.
+- **Verified.** Every scenario of `tests/controls` against the reference running each region's ROM
+  (`ORUNNERS_REGION=usa build/bin/s32ref`; `compare_region.sh REGION HEADLESS ASSETS` compares the pictures frame by
+  frame): all 18, in all three regions, from the one game.
+
+The tools read the region from `ORUNNERS_REGION` (`world` by default): `tools/orunners_rom.py`, the reference's ROM
+loader (`runtime/src/rom_set.c`), `orunners_game_headless` (or `--region`).
+
 ## The assets
 
 The ROM set never goes into the repository and no executable holds any of it: the build extracts the assets into
@@ -161,6 +206,7 @@ python tools/check_scenarios.py --native-only --video --sound
 The first runs the original on the reference; the second writes the state references from your build, once; the third
 compares every frame's state with them, and the picture and the sound with the reference's.
 
-To write the C again from the ROM and the symbols: `python tools/decompile.py` writes `src/`, and
-`python tools/decompile_sound.py` writes `src/sound/` from `sound_symbols.txt`. The result is the C in the repository,
-byte for byte.
+To write the C again from the ROM and the symbols: `python tools/regions/src.py` writes `src/` (the three regions'
+programs decompiled by `tools/decompile.py` and merged: "Regions" above; the set needs the three regions' code chips),
+and `python tools/decompile_sound.py` writes `src/sound/` from `sound_symbols.txt`. The result is the C in the
+repository, byte for byte. `python tools/decompile.py` alone writes the World program's C.

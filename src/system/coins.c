@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* Sets up the coins: chute_entry_offset 14 (the two chutes shared: the second's coins counted as the
    first's, on its meter) when not on free play and both chutes give the same units
@@ -221,7 +222,7 @@ void write_bookkeeping_credits(uint16_t *bookkeeping_place)
    seat_credits[1].credits): one credit more, up to 9 (at 9 its coin units are cleared; beyond, nothing);
    a credit given brings the screen R12 to the title from the attract mode (show_title_on_credit), asks
    for the seat's service sound (R11) and counts one in R9, which it returns. Not run in the scenarios. */
-uint16_t add_service_credit(uint16_t credits_given, struct seat_credits *seat_credits, uint8_t *service_sounds, struct screen *seat_screen)
+static uint16_t add_service_credit_world(uint16_t credits_given, struct seat_credits *seat_credits, uint8_t *service_sounds, struct screen *seat_screen)
 {
 	uint32_t zero = 0;
 	uint8_t credits = 0;
@@ -245,6 +246,74 @@ uint16_t add_service_credit(uint16_t credits_given, struct seat_credits *seat_cr
 	return credits_given;
 }
 
+/* A service credit for the seat whose credits are at R10 (seat_credits[0].credits or
+   seat_credits[1].credits): one credit more, up to 9 (at 9 its coin units are cleared; beyond, nothing);
+   a credit given brings the screen R12 to the title from the attract mode (show_title_on_credit), asks
+   for the seat's service sound (R11) and counts one in R9, which it returns. Not run in the scenarios. */
+static uint16_t add_service_credit_usa(uint16_t credits_given, struct seat_credits *seat_credits, uint8_t *service_sounds, struct screen *seat_screen)
+{
+	uint32_t zero = 0;
+	uint8_t credits = 0;
+
+	seat_credits->credits++;
+	credits = seat_credits->credits;
+	zero = (uint8_t)(credits - 0x18u) == 0u;
+	if (credits >= 0x18u)
+	{
+		seat_credits->bonus_units = 0u;
+		seat_credits->coin_units = 0u;
+		if (zero == 0u)
+		{
+			seat_credits->credits = 0x18u;
+			return credits_given;
+		}
+	}
+	show_title_on_credit(seat_screen);
+	service_sounds[0] = 1u;
+	credits_given = (uint8_t)(credits_given + 1u);
+	return credits_given;
+}
+
+/* A service credit for the seat whose credits are at R10 (seat_credits[0].credits or
+   seat_credits[1].credits): one credit more, up to 9 (at 9 its coin units are cleared; beyond, nothing);
+   a credit given brings the screen R12 to the title from the attract mode (show_title_on_credit), asks
+   for the seat's service sound (R11) and counts one in R9, which it returns. Not run in the scenarios. */
+static uint16_t add_service_credit_japan(uint16_t credits_given, struct seat_credits *seat_credits, uint8_t *service_sounds, struct screen *seat_screen)
+{
+	uint32_t zero = 0;
+	uint8_t credits = 0;
+
+	seat_credits->credits++;
+	credits = seat_credits->credits;
+	zero = (uint8_t)(credits - 9u) == 0u;
+	if (credits >= 9u)
+	{
+		seat_credits->bonus_units = 0u;
+		seat_credits->coin_units = 0u;
+		if (zero == 0u)
+		{
+			seat_credits->credits = 9u;
+			return credits_given;
+		}
+	}
+	show_title_on_credit(seat_screen);
+	service_sounds[0] = 1u;
+	credits_given = (uint8_t)(credits_given + 1u);
+	return credits_given;
+}
+
+/* add_service_credit: the region's (game_region): add_service_credit_world, add_service_credit_usa */
+uint16_t add_service_credit(uint16_t credits_given, struct seat_credits *seat_credits, uint8_t *service_sounds, struct screen *seat_screen)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		return add_service_credit_usa(credits_given, seat_credits, service_sounds, seat_screen);
+	default:
+		return add_service_credit_world(credits_given, seat_credits, service_sounds, seat_screen);
+	}
+}
+
 /* A coin from the chute of entry R19 (when its bit is in R6): takes the entry's variant
    (chute_entry_offset: with the chutes shared, the second counts as the first), writes its byte to I/O
    C00074, owes the chute's coin meter a pulse (coin_meters) and counts the coin in the bookkeeping
@@ -253,7 +322,7 @@ uint16_t add_service_credit(uint16_t credits_given, struct seat_credits *seat_cr
    credit record's third byte; one more unit each bonus_adder, when set) and toward a credit (its second
    byte, seat_credits[0].coin_units: a credit each coins_per_credit, up to 9, show_title_on_credit).
    Returns R9 plus the credits given. */
-uint16_t insert_coin(uint8_t released_switches, uint16_t credits_given, struct screen *seat_screen, const struct coin_chute *chute_entry)
+static uint16_t insert_coin_world(uint8_t released_switches, uint16_t credits_given, struct screen *seat_screen, const struct coin_chute *chute_entry)
 {
 	uint8_t bonus_units = 0, chute_units = 0, credit_units = 0, units_per_credit = 0;
 	uint32_t units_per_bonus = 0;
@@ -308,6 +377,148 @@ uint16_t insert_coin(uint8_t released_switches, uint16_t credits_given, struct s
 	seat_credits->bonus_units = 0u;
 	seat_credits->coin_units = credit_units;
 	return credits_given;
+}
+
+/* A coin from the chute of entry R19 (when its bit is in R6): takes the entry's variant
+   (chute_entry_offset: with the chutes shared, the second counts as the first), writes its byte to I/O
+   C00074, owes the chute's coin meter a pulse (coin_meters) and counts the coin in the bookkeeping
+   (701F06-701F0C, bookkeeping_increment16); with fewer than 9 credits: the screen's coin sound, and the
+   chute's coin units (first_chute_multiplier or second_chute_multiplier) go toward a bonus unit (the
+   credit record's third byte; one more unit each bonus_adder, when set) and toward a credit (its second
+   byte, seat_credits[0].coin_units: a credit each coins_per_credit, up to 9, show_title_on_credit).
+   Returns R9 plus the credits given. */
+static uint16_t insert_coin_usa(uint8_t released_switches, uint16_t credits_given, struct screen *seat_screen, const struct coin_chute *chute_entry)
+{
+	uint8_t bonus_units = 0, chute_units = 0, credit_units = 0, units_per_credit = 0;
+	uint32_t units_per_bonus = 0;
+	uint16_t *counter = NULL;
+	const struct coin_chute_variant *variant = NULL;
+	struct seat_credits *seat_credits = NULL;
+	uint8_t *coin_sounds = NULL;
+	uint8_t *owed_pulses = NULL;
+	uint32_t switch_bit = 0;
+
+	switch_bit = chute_entry->switch_bit;
+	if ((released_switches & shl32(1u, (int)(switch_bit))) == 0u)
+		return credits_given;
+	coin_sounds = chute_entry->coin_sounds;
+	variant = &chute_entry->variants[world->chute_entry_offset / 0x14u];
+	seat_credits = variant->credits;
+	device_write8(EVENT_CODE, variant->event_code);
+	owed_pulses = variant->pulses_owed;
+	owed_pulses[0]++;
+	counter = variant->counter;
+	bookkeeping_increment16(counter);
+	if (seat_credits->credits >= 0x18u)
+		return credits_given;
+	coin_sounds[0]++;
+	chute_units = variant->coin_units[0];
+	units_per_bonus = game->eeprom.settings.bonus_adder;
+	if (units_per_bonus != 0u)
+	{
+		bonus_units = (uint8_t)(seat_credits->bonus_units + chute_units);
+		while (units_per_bonus <= bonus_units)
+		{
+			seat_credits->coin_units++;
+			bonus_units -= units_per_bonus;
+		}
+		seat_credits->bonus_units = bonus_units;
+	}
+	units_per_credit = game->eeprom.settings.coins_per_credit;
+	credit_units = (uint8_t)(seat_credits->coin_units + chute_units);
+	do
+	{
+		if (credit_units < units_per_credit)
+		{
+			seat_credits->coin_units = credit_units;
+			return credits_given;
+		}
+		seat_credits->credits++;
+		show_title_on_credit(seat_screen);
+		credits_given = (uint8_t)(credits_given + 1u);
+		credit_units -= units_per_credit;
+	} while (seat_credits->credits < 0x18u);
+	credit_units = 0u;
+	seat_credits->bonus_units = 0u;
+	seat_credits->coin_units = credit_units;
+	return credits_given;
+}
+
+/* A coin from the chute of entry R19 (when its bit is in R6): takes the entry's variant
+   (chute_entry_offset: with the chutes shared, the second counts as the first), writes its byte to I/O
+   C00074, owes the chute's coin meter a pulse (coin_meters) and counts the coin in the bookkeeping
+   (701F06-701F0C, bookkeeping_increment16); with fewer than 9 credits: the screen's coin sound, and the
+   chute's coin units (first_chute_multiplier or second_chute_multiplier) go toward a bonus unit (the
+   credit record's third byte; one more unit each bonus_adder, when set) and toward a credit (its second
+   byte, seat_credits[0].coin_units: a credit each coins_per_credit, up to 9, show_title_on_credit).
+   Returns R9 plus the credits given. */
+static uint16_t insert_coin_japan(uint8_t released_switches, uint16_t credits_given, struct screen *seat_screen, const struct coin_chute *chute_entry)
+{
+	uint8_t bonus_units = 0, chute_units = 0, credit_units = 0, units_per_credit = 0;
+	uint32_t units_per_bonus = 0;
+	uint16_t *counter = NULL;
+	const struct coin_chute_variant *variant = NULL;
+	struct seat_credits *seat_credits = NULL;
+	uint8_t *coin_sounds = NULL;
+	uint8_t *owed_pulses = NULL;
+	uint32_t switch_bit = 0;
+
+	switch_bit = chute_entry->switch_bit;
+	if ((released_switches & shl32(1u, (int)(switch_bit))) == 0u)
+		return credits_given;
+	coin_sounds = chute_entry->coin_sounds;
+	variant = &chute_entry->variants[world->chute_entry_offset / 0x14u];
+	seat_credits = variant->credits;
+	device_write8(EVENT_CODE, variant->event_code);
+	owed_pulses = variant->pulses_owed;
+	owed_pulses[0]++;
+	counter = variant->counter;
+	bookkeeping_increment16(counter);
+	if (seat_credits->credits >= 9u)
+		return credits_given;
+	coin_sounds[0]++;
+	chute_units = variant->coin_units[0];
+	units_per_bonus = game->eeprom.settings.bonus_adder;
+	if (units_per_bonus != 0u)
+	{
+		bonus_units = (uint8_t)(seat_credits->bonus_units + chute_units);
+		while (units_per_bonus <= bonus_units)
+		{
+			seat_credits->coin_units++;
+			bonus_units -= units_per_bonus;
+		}
+		seat_credits->bonus_units = bonus_units;
+	}
+	units_per_credit = game->eeprom.settings.coins_per_credit;
+	credit_units = (uint8_t)(seat_credits->coin_units + chute_units);
+	do
+	{
+		if (credit_units < units_per_credit)
+		{
+			seat_credits->coin_units = credit_units;
+			return credits_given;
+		}
+		seat_credits->credits++;
+		show_title_on_credit(seat_screen);
+		credits_given = (uint8_t)(credits_given + 1u);
+		credit_units -= units_per_credit;
+	} while (seat_credits->credits < 9u);
+	credit_units = 0u;
+	seat_credits->bonus_units = 0u;
+	seat_credits->coin_units = credit_units;
+	return credits_given;
+}
+
+/* insert_coin: the region's (game_region): insert_coin_world, insert_coin_usa */
+uint16_t insert_coin(uint8_t released_switches, uint16_t credits_given, struct screen *seat_screen, const struct coin_chute *chute_entry)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		return insert_coin_usa(released_switches, credits_given, seat_screen, chute_entry);
+	default:
+		return insert_coin_world(released_switches, credits_given, seat_screen, chute_entry);
+	}
 }
 
 /* A credit on the screen R12 during the attract mode (game modes 1-5, the low byte of its game_mode)

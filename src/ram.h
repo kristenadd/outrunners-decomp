@@ -13,6 +13,7 @@
 #define ORUNNERS_RAM_H
 
 #include "sound/requests.h"
+#include "game/region.h"
 
 /* the game's variables in work RAM, by their addresses (the fields of struct game, at the end);
    SCREEN_1 and SCREEN_2 are the blocks of the two screens, which the code reaches through screen
@@ -643,7 +644,8 @@ enum device_register
 #define PLACE_NUMBER 0x4u
 #define PLACE_COUNT 0x5u
 #define REV_METER 0x6u
-#define SHIFT_UP_HINT 0xEu
+#define SPEED_UNIT_MPH 0x11u
+#define SHIFT_UP_HINT (game_region == REGION_JAPAN ? 0xFu : 0xEu)
 #define SPEED_UNIT_KMH 0x10u
 #define SPEED_DIGITS 0x12u
 #define CHOICE_FLAG 0x1Bu
@@ -672,13 +674,13 @@ enum device_register
 #define STANDING 0x269u
 #define CAR_CAPTION_LETTERS 0x26Eu
 #define ENTRY_COUNTDOWN_DIGITS 0x26Fu
-#define WAITING_BANNER 0x28Bu
-#define WAIT_A_MINUTE_BANNER 0x28Du
-#define SELECT_CAR_HEADING 0x2B5u
-#define AUTOMATIC_PANEL 0x2BDu
-#define MANUAL_PANEL 0x2BEu
-#define NOVICE_LABEL 0x2C1u
-#define GEARS_LABEL 0x2C9u
+#define WAITING_BANNER (game_region == REGION_JAPAN ? 0x26Au : 0x28Bu)
+#define WAIT_A_MINUTE_BANNER (game_region == REGION_JAPAN ? 0x26Bu : 0x28Du)
+#define SELECT_CAR_HEADING (game_region == REGION_JAPAN ? 0x2A3u : 0x2B5u)
+#define AUTOMATIC_PANEL (game_region == REGION_JAPAN ? 0x2BBu : 0x2BDu)
+#define MANUAL_PANEL (game_region == REGION_JAPAN ? 0x2BCu : 0x2BEu)
+#define NOVICE_LABEL (game_region == REGION_JAPAN ? 0x2BFu : 0x2C1u)
+#define GEARS_LABEL (game_region == REGION_JAPAN ? 0x2C8u : 0x2C9u)
 #define CAR_GEARS_CAPTION 0x2D1u
 #define RANKING_TITLE_LEFT 0x2D2u
 #define RANKING_TITLE_RIGHT 0x2D3u
@@ -4409,6 +4411,8 @@ extern const void *signature_text_data;
 #define signature_text ((const uint8_t *)(signature_text_data))
 extern const void *bar_picture_bars_data;
 #define bar_picture_bars ((const struct bar_picture_bar *)(bar_picture_bars_data))
+extern const void *restart_backgrounds_data;
+#define restart_backgrounds ((const struct background_setup *)(restart_backgrounds_data))
 extern const void *attract_lamp_steps_data;
 #define attract_lamp_steps ((const struct attract_lamp_step *)(attract_lamp_steps_data))
 extern const void *car_presentation_backgrounds_data;
@@ -5872,4 +5876,6 @@ enum asset_array
 	ASSET_ARRAY_COUNT
 };
 
+extern const void *power_on_warning_text_data;
+#define power_on_warning_text ((const uint8_t *)(power_on_warning_text_data))
 #endif

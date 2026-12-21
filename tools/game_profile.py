@@ -408,6 +408,20 @@ memory.JUMP_INDEXES = {"draw_object": (0xEAEE, 26), "init_screen": (0x13D88, 26)
 # (a road row's places of the frame before, in the ring, or the blank places: its register is no part of the V70)
 memory.TABLE_PLACES = {"road_row_draw": (0xF61E, 0xF7DD, 28, 33, "previous_sprite_words"),
                        "road_row_pair_draw": (0xF96C, 0xFB1B, 28, 33, "previous_sprite_words")}
+# the program of another region (ORUNNERS_REGION: orunnersu, orunnersj): these places of the World program's code
+# where they are in the region's (tools/regions/align.py)
+if rom.REGION != "world":
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "regions"))
+    from region_symbols import region_alignment  # noqa: E402
+
+    _alignment = region_alignment()[0]
+
+    def _moved(address):
+        return _alignment.map_near(address)[0]
+
+    memory.JUMP_INDEXES = {name: (_moved(at), register) for name, (at, register) in memory.JUMP_INDEXES.items()}
+    memory.TABLE_PLACES = {name: (_moved(first), _moved(last), *rest)
+                           for name, (first, last, *rest) in memory.TABLE_PLACES.items()}
 # (the objects' own texts, and a fade's own list)
 memory.STATE_PLACES = True
 memory.ROM_FIELD_SYNCS = frozenset((("reserve_object_slot", "set_halfwords"), ("start_object", "slot"),

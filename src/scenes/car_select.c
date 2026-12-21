@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* Starts the car select with 630 frames (21 seconds) to choose, then car_select_run. */
 void car_select_start(void)
@@ -1268,7 +1269,7 @@ void transmission_choice_run(void)
    1 cycles its colours (step_palette from palette_list) while the wheel picks automatic (car
    transmission 0), else palette 2AE; drawn at x_offset, y_offset less the choice's x, y
    (transmission_choice), which slide it. Nothing sets state 2 (drawing only). */
-void automatic_panel_show(void)
+static void automatic_panel_show_world(void)
 {
 	uint32_t animation = 0;
 	struct object *object = NULL;
@@ -1314,12 +1315,128 @@ void automatic_panel_show(void)
 	draw_object(0u);
 }
 
+/* The AUTOMATIC TRANSMISSION title of the left panel of the transmission choice, by state
+   (automatic_panel_state_jumps): 0 starts its label (transmission_label_start_automatic) and sets it up;
+   1 cycles its colours (step_palette from palette_list) while the wheel picks automatic (car
+   transmission 0), else palette 2AE; drawn at x_offset, y_offset less the choice's x, y
+   (transmission_choice), which slide it. Nothing sets state 2 (drawing only). */
+static void automatic_panel_show_usa(void)
+{
+	uint32_t animation = 0;
+	struct object *object = NULL;
+
+	switch (current_object->state)
+	{
+	case 0:
+		object = start_object();
+		object->handler = FUNCTION_transmission_label_start_automatic;
+		host_of(object)->transmission_label.panel = current_object;
+		current_object->draw_mode = 0xAu;
+		current_object->depth_layer = 0xF0u;
+		animation = AUTOMATIC_PANEL;
+		animation_start(animation);
+		current_object->palette = 0x2A8u;
+		current_object->x_offset = 0x54;
+		current_object->y_offset = -0x6C;
+		host_of(current_object)->automatic_panel.palette_list = transmission_panel_palette_steps;
+		current_object->state++;
+		break;
+	case 1:
+		break;
+	case 2:
+		object = host_of(current_object)->automatic_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	if (player_car->transmission != 0u)
+	{
+		current_object->palette = 0x2AEu;
+		object = host_of(current_object)->automatic_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	step_palette();
+	object = host_of(current_object)->automatic_panel.choice;
+	current_object->x = 0u - object->x + current_object->x_offset;
+	current_object->y = 0u - object->y + current_object->y_offset;
+	draw_object(0u);
+}
+
+/* The AUTOMATIC TRANSMISSION title of the left panel of the transmission choice, by state
+   (automatic_panel_state_jumps): 0 starts its label (transmission_label_start_automatic) and sets it up;
+   1 cycles its colours (step_palette from palette_list) while the wheel picks automatic (car
+   transmission 0), else palette 2AE; drawn at x_offset, y_offset less the choice's x, y
+   (transmission_choice), which slide it. Nothing sets state 2 (drawing only). */
+static void automatic_panel_show_japan(void)
+{
+	uint32_t animation = 0;
+	struct object *object = NULL;
+
+	switch (current_object->state)
+	{
+	case 0:
+		object = start_object();
+		object->handler = FUNCTION_transmission_label_start_automatic;
+		host_of(object)->transmission_label.panel = current_object;
+		current_object->draw_mode = 0xAu;
+		current_object->depth_layer = 0xF0u;
+		animation = AUTOMATIC_PANEL;
+		animation_start(animation);
+		current_object->palette = 0x2A8u;
+		current_object->x_offset = 0x54;
+		current_object->y_offset = -0x70;
+		host_of(current_object)->automatic_panel.palette_list = transmission_panel_palette_steps;
+		current_object->state++;
+		break;
+	case 1:
+		break;
+	case 2:
+		object = host_of(current_object)->automatic_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	if (player_car->transmission != 0u)
+	{
+		current_object->palette = 0x2AEu;
+		object = host_of(current_object)->automatic_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	step_palette();
+	object = host_of(current_object)->automatic_panel.choice;
+	current_object->x = 0u - object->x + current_object->x_offset;
+	current_object->y = 0u - object->y + current_object->y_offset;
+	draw_object(0u);
+}
+
+/* automatic_panel_show: the region's (game_region): automatic_panel_show_world, automatic_panel_show_japan */
+void automatic_panel_show(void)
+{
+	switch (game_region)
+	{
+	case REGION_JAPAN:
+		automatic_panel_show_japan();
+		return;
+	default:
+		automatic_panel_show_world();
+		return;
+	}
+}
+
 /* The MANUAL TRANSMISSION title of the right panel of the transmission choice, by state
    (manual_panel_state_jumps): 0 starts its label (transmission_label_start_manual) and sets it up; 1
    cycles its colours (step_palette from palette_list) while the wheel picks manual (car transmission 1),
    else palette 2AE; drawn at x_offset, y_offset less the choice's x, y (transmission_choice), which
    slide it. Nothing sets state 2 (drawing only). */
-void manual_panel_show(void)
+static void manual_panel_show_world(void)
 {
 	uint32_t animation = 0;
 	struct object *object = NULL;
@@ -1366,9 +1483,127 @@ void manual_panel_show(void)
 	draw_object(0u);
 }
 
+/* The MANUAL TRANSMISSION title of the right panel of the transmission choice, by state
+   (manual_panel_state_jumps): 0 starts its label (transmission_label_start_manual) and sets it up; 1
+   cycles its colours (step_palette from palette_list) while the wheel picks manual (car transmission 1),
+   else palette 2AE; drawn at x_offset, y_offset less the choice's x, y (transmission_choice), which
+   slide it. Nothing sets state 2 (drawing only). */
+static void manual_panel_show_usa(void)
+{
+	uint32_t animation = 0;
+	struct object *object = NULL;
+
+	switch (current_object->state)
+	{
+	case 0:
+		object = start_object();
+		object->handler = FUNCTION_transmission_label_start_manual;
+		host_of(object)->transmission_label.panel = current_object;
+		current_object->draw_mode = 0xAu;
+		current_object->depth_layer = 0xF0u;
+		animation = MANUAL_PANEL;
+		animation_start(animation);
+		current_object->palette = 0x2A8u;
+		current_object->x = 0xA0u;
+		current_object->x_offset = 0xEC;
+		current_object->y_offset = -0x6C;
+		host_of(current_object)->manual_panel.palette_list = transmission_panel_palette_steps;
+		current_object->state++;
+		break;
+	case 1:
+		break;
+	case 2:
+		object = host_of(current_object)->manual_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	if (player_car->transmission == 0u)
+	{
+		current_object->palette = 0x2AEu;
+		object = host_of(current_object)->manual_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	step_palette();
+	object = host_of(current_object)->manual_panel.choice;
+	current_object->x = 0u - object->x + current_object->x_offset;
+	current_object->y = 0u - object->y + current_object->y_offset;
+	draw_object(0u);
+}
+
+/* The MANUAL TRANSMISSION title of the right panel of the transmission choice, by state
+   (manual_panel_state_jumps): 0 starts its label (transmission_label_start_manual) and sets it up; 1
+   cycles its colours (step_palette from palette_list) while the wheel picks manual (car transmission 1),
+   else palette 2AE; drawn at x_offset, y_offset less the choice's x, y (transmission_choice), which
+   slide it. Nothing sets state 2 (drawing only). */
+static void manual_panel_show_japan(void)
+{
+	uint32_t animation = 0;
+	struct object *object = NULL;
+
+	switch (current_object->state)
+	{
+	case 0:
+		object = start_object();
+		object->handler = FUNCTION_transmission_label_start_manual;
+		host_of(object)->transmission_label.panel = current_object;
+		current_object->draw_mode = 0xAu;
+		current_object->depth_layer = 0xF0u;
+		animation = MANUAL_PANEL;
+		animation_start(animation);
+		current_object->palette = 0x2A8u;
+		current_object->x = 0xA0u;
+		current_object->x_offset = 0xEC;
+		current_object->y_offset = -0x70;
+		host_of(current_object)->manual_panel.palette_list = transmission_panel_palette_steps;
+		current_object->state++;
+		break;
+	case 1:
+		break;
+	case 2:
+		object = host_of(current_object)->manual_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	if (player_car->transmission == 0u)
+	{
+		current_object->palette = 0x2AEu;
+		object = host_of(current_object)->manual_panel.choice;
+		current_object->x = 0u - object->x + current_object->x_offset;
+		current_object->y = 0u - object->y + current_object->y_offset;
+		draw_object(0u);
+		return;
+	}
+	step_palette();
+	object = host_of(current_object)->manual_panel.choice;
+	current_object->x = 0u - object->x + current_object->x_offset;
+	current_object->y = 0u - object->y + current_object->y_offset;
+	draw_object(0u);
+}
+
+/* manual_panel_show: the region's (game_region): manual_panel_show_world, manual_panel_show_japan */
+void manual_panel_show(void)
+{
+	switch (game_region)
+	{
+	case REGION_JAPAN:
+		manual_panel_show_japan();
+		return;
+	default:
+		manual_panel_show_world();
+		return;
+	}
+}
+
 /* Sets up the label of the automatic transmission's panel (sprite set 2C1, 24 below the panel's place;
    the frames show NOVICE there), then transmission_label_follow. */
-void transmission_label_start_automatic(void)
+static void transmission_label_start_automatic_world(void)
 {
 	uint32_t animation = 0;
 
@@ -1383,10 +1618,58 @@ void transmission_label_start_automatic(void)
 	transmission_label_follow();
 }
 
+/* Sets up the label of the automatic transmission's panel (sprite set 2C1, 24 below the panel's place;
+   the frames show NOVICE there), then transmission_label_follow. */
+static void transmission_label_start_automatic_usa(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0xAu;
+	current_object->depth_layer = 0xF0u;
+	animation = NOVICE_LABEL;
+	animation_start(animation);
+	current_object->palette = 0x2A8u;
+	current_object->x_offset = 0;
+	current_object->y_offset = 0x24;
+	current_object->handler = FUNCTION_transmission_label_follow;
+	transmission_label_follow();
+}
+
+/* Sets up the label of the automatic transmission's panel (sprite set 2C1, 24 below the panel's place;
+   the frames show NOVICE there), then transmission_label_follow. */
+static void transmission_label_start_automatic_japan(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0xAu;
+	current_object->depth_layer = 0xF0u;
+	animation = NOVICE_LABEL;
+	animation_start(animation);
+	current_object->palette = 0x2A8u;
+	current_object->x_offset = 0;
+	current_object->y_offset = 0x28;
+	current_object->handler = FUNCTION_transmission_label_follow;
+	transmission_label_follow();
+}
+
+/* transmission_label_start_automatic: the region's (game_region): transmission_label_start_automatic_world, transmission_label_start_automatic_japan */
+void transmission_label_start_automatic(void)
+{
+	switch (game_region)
+	{
+	case REGION_JAPAN:
+		transmission_label_start_automatic_japan();
+		return;
+	default:
+		transmission_label_start_automatic_world();
+		return;
+	}
+}
+
 /* Sets up the label of the manual transmission's panel (sprite set 2C9, its frame from
    car_gears_caption_frames by the car's model; the frames show 5 SPEED there for the car coin_start
    takes), then transmission_label_follow. */
-void transmission_label_start_manual(void)
+static void transmission_label_start_manual_world(void)
 {
 	uint32_t animation = 0;
 
@@ -1400,6 +1683,58 @@ void transmission_label_start_manual(void)
 	current_object->y_offset = 0x5C;
 	current_object->handler = FUNCTION_transmission_label_follow;
 	transmission_label_follow();
+}
+
+/* Sets up the label of the manual transmission's panel (sprite set 2C9, its frame from
+   car_gears_caption_frames by the car's model; the frames show 5 SPEED there for the car coin_start
+   takes), then transmission_label_follow. */
+static void transmission_label_start_manual_usa(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0xAu;
+	current_object->depth_layer = 0xF0u;
+	animation = GEARS_LABEL;
+	animation_start(animation);
+	current_object->frame = car_gears_caption_frames[player_car->model];
+	current_object->palette = 0x2A8u;
+	current_object->x_offset = -0x18;
+	current_object->y_offset = 0x5C;
+	current_object->handler = FUNCTION_transmission_label_follow;
+	transmission_label_follow();
+}
+
+/* Sets up the label of the manual transmission's panel (sprite set 2C9, its frame from
+   car_gears_caption_frames by the car's model; the frames show 5 SPEED there for the car coin_start
+   takes), then transmission_label_follow. */
+static void transmission_label_start_manual_japan(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0xAu;
+	current_object->depth_layer = 0xF0u;
+	animation = GEARS_LABEL;
+	animation_start(animation);
+	current_object->frame = car_gears_caption_frames[player_car->model];
+	current_object->palette = 0x2A8u;
+	current_object->x_offset = -0x18;
+	current_object->y_offset = 0x60;
+	current_object->handler = FUNCTION_transmission_label_follow;
+	transmission_label_follow();
+}
+
+/* transmission_label_start_manual: the region's (game_region): transmission_label_start_manual_world, transmission_label_start_manual_japan */
+void transmission_label_start_manual(void)
+{
+	switch (game_region)
+	{
+	case REGION_JAPAN:
+		transmission_label_start_manual_japan();
+		return;
+	default:
+		transmission_label_start_manual_world();
+		return;
+	}
 }
 
 /* Keeps the label on its panel (the panel's place plus its offsets, the panel's palette) and draws it;
@@ -2193,7 +2528,7 @@ void entry_countdown_done(void)
 
 /* Sets up the WAITING YOUR ENTRY banner (sprite set 287) at the centre of the screen, then
    entry_banner_blink. */
-void entry_banner_start(void)
+static void entry_banner_start_world(void)
 {
 	uint32_t animation = 0;
 
@@ -2206,6 +2541,54 @@ void entry_banner_start(void)
 	current_object->y = 0x70u;
 	current_object->handler = FUNCTION_entry_banner_blink;
 	entry_banner_blink();
+}
+
+/* Sets up the WAITING YOUR ENTRY banner (sprite set 287) at the centre of the screen, then
+   entry_banner_blink. */
+static void entry_banner_start_usa(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0u;
+	current_object->depth_layer = 0x19Eu;
+	animation = 0x287u;
+	animation_start(animation);
+	current_object->palette = 0x287u;
+	current_object->x = 0xA0u;
+	current_object->y = 0x70u;
+	current_object->handler = FUNCTION_entry_banner_blink;
+	entry_banner_blink();
+}
+
+/* Sets up the WAITING YOUR ENTRY banner (sprite set 287) at the centre of the screen, then
+   entry_banner_blink. */
+static void entry_banner_start_japan(void)
+{
+	uint32_t animation = 0;
+
+	current_object->draw_mode = 0u;
+	current_object->depth_layer = 0x19Eu;
+	animation = 0x26Cu;
+	animation_start(animation);
+	current_object->palette = 0x287u;
+	current_object->x = 0xA0u;
+	current_object->y = 0x68u;
+	current_object->handler = FUNCTION_entry_banner_blink;
+	entry_banner_blink();
+}
+
+/* entry_banner_start: the region's (game_region): entry_banner_start_world, entry_banner_start_japan */
+void entry_banner_start(void)
+{
+	switch (game_region)
+	{
+	case REGION_JAPAN:
+		entry_banner_start_japan();
+		return;
+	default:
+		entry_banner_start_world();
+		return;
+	}
 }
 
 /* Draws the banner 16 frames out of every 32. */

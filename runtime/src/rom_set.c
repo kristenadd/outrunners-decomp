@@ -12,6 +12,10 @@
  *    out as tools/orunners_rom.py lays them, after ROM_START( orunners ) in MAME's src/mame/sega/segas32.cpp
  *    (BSD-3-Clause). The reference runs the original code, so it reads the set when it starts, as MAME does;
  *    the game reads it once, to write its assets pack (extract.c).
+ *
+ *    The program's two code chips are the region's (tools/orunners_rom.py's REGIONS): the World set's own, or
+ *    those of its clones orunnersu and orunnersj, in the World set's .zip (their folders there), in their own
+ *    .zip beside it, or loose. ORUNNERS_REGION picks it (world, usa, japan), the World one by default.
  */
 #include "game/extract.h"
 
@@ -41,7 +45,7 @@ enum
 	IC37, IC40, IC36, IC39, IC31, IC3, IC11, IC14, IC15, IC10, IC38, IC22, IC23, IC18, IC41, IC1, IC2, FILES
 };
 
-static const rom_file files[FILES] = {
+static rom_file files[FILES] = {
 	{ "epr-15620.ic37", 0x84f5ad92u, 0x020000u },
 	{ "epr-15621.ic40", 0xd98b765au, 0x020000u },
 	{ "mpr-15538.ic36", 0x93958820u, 0x080000u },
@@ -218,13 +222,45 @@ static void sprite_lanes(uint32_t base, uint8_t *const *lanes, uint32_t size)
 		}
 }
 
+/* the region's code chips (ORUNNERS_REGION) in place of the World set's: NULL, or what is wrong */
+static const char *pick_region(const char **clone_zip)
+{
+	static const rom_file regions[3][2] = {
+		{ { "epr-15620.ic37", 0x84f5ad92u, 0x020000u }, { "epr-15621.ic40", 0xd98b765au, 0x020000u } },
+		{ { "epr-15618.ic37", 0x25647f76u, 0x020000u }, { "epr-15619.ic40", 0x2a558f95u, 0x020000u } },
+		{ { "epr-15616.ic37", 0xfb550545u, 0x020000u }, { "epr-15617.ic40", 0x6bb741e0u, 0x020000u } },
+	};
+	static const char *const names[3] = { "world", "usa", "japan" };
+	static const char *const zips[3] = { NULL, "orunnersu.zip", "orunnersj.zip" };
+	const char *wanted = getenv("ORUNNERS_REGION");
+	int region = 0;
+
+	if (wanted && *wanted)
+	{
+		for (region = 0; region < 3 && strcmp(wanted, names[region]) != 0; region++)
+			;
+		if (region == 3)
+			return "ORUNNERS_REGION is none of world, usa, japan";
+	}
+	files[IC37] = regions[region][0];
+	files[IC40] = regions[region][1];
+	*clone_zip = zips[region];
+	return NULL;
+}
+
 const char *game_rom_set_load(const char *source)
 {
 	static char problem[96];
 	uint8_t *chips[FILES] = { NULL };
 	size_t size = 0;
-	uint8_t *whole = read_whole(source, &size);
+	const char *clone_zip = NULL;
+	const char *region_problem = pick_region(&clone_zip);
+	uint8_t *whole;
 	int file;
+
+	if (region_problem)
+		return region_problem;
+	whole = read_whole(source, &size);
 
 	if (whole)
 	{
@@ -245,6 +281,16 @@ const char *game_rom_set_load(const char *source)
 		{
 			read_zip(whole, size, chips);
 			free(whole);
+		}
+		/* (and the clone's own .zip, with the region's code chips) */
+		if (clone_zip && (!chips[IC37] || !chips[IC40]))
+		{
+			snprintf(zip_path, sizeof(zip_path), "%s/%s", source, clone_zip);
+			if ((whole = read_whole(zip_path, &size)) != NULL)
+			{
+				read_zip(whole, size, chips);
+				free(whole);
+			}
 		}
 	}
 	problem[0] = '\0';

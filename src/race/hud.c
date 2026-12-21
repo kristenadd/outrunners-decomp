@@ -10,6 +10,7 @@
  *    tools/decompile.py, with the names of symbols.txt.
  */
 #include "game.h"
+#include "game/region.h"
 
 /* The rev meter, the bar left of the speed at the bottom right: state 0 sets it up (animation 6, at F2,
    D6), 1 draws the frame of the revs (car revs >> 11, 32 steps). */
@@ -40,7 +41,7 @@ void rev_meter_update(void)
    and clears the screen's maximum (maximum_speed), sum (speed_sum) and count (speed_samples); 1 each
    frame the car's speed / 88 into screen shown_speed, and while moving adds it to the sum, counts it and
    keeps the maximum (for the LCD's pages), then draws its digits from the units leftwards. */
-void speedometer_update(void)
+static void speedometer_update_world(void)
 {
 	uint16_t state_code = 0;
 	uint32_t animation = 0, digit = 0, speed_kmh = 0;
@@ -89,8 +90,128 @@ void speedometer_update(void)
 	}
 }
 
+/* The speed in km/h at the bottom right: state 0 sets it up (digits of animation 12, units_x, digits_y)
+   and clears the screen's maximum (maximum_speed), sum (speed_sum) and count (speed_samples); 1 each
+   frame the car's speed / 88 into screen shown_speed, and while moving adds it to the sum, counts it and
+   keeps the maximum (for the LCD's pages), then draws its digits from the units leftwards. */
+static void speedometer_update_usa(void)
+{
+	uint16_t state_code = 0;
+	uint32_t animation = 0, digit = 0, speed_kmh = 0;
+	uint32_t saved_speed_kmh = 0;
+
+	switch (current_object->state)
+	{
+	case 0:
+		current_object->state++;
+		animation = SPEED_DIGITS;
+		current_object->palette = 0x48u;
+		current_object->draw_mode = 8u;
+		current_object->depth_layer = 0x19Eu;
+		current_object->speedometer.units_x = 0x118u;
+		current_object->speedometer.digits_y = 0xCEu;
+		screen->speed_sum = 0u;
+		screen->speed_samples = 0u;
+		screen->maximum_speed = 0;
+		animation_start(animation);
+		return;
+	case 1:
+		speed_kmh = host_of(player_car)->object->player_car.speed;
+		screen->shown_speed = speed_kmh;
+		if (speed_kmh != 0u)
+		{
+			speed_kmh = speed_kmh / 0xDAu;
+			screen->shown_speed = speed_kmh;
+			screen->speed_sum += speed_kmh;
+			screen->speed_samples++;
+			if (screen->maximum_speed < (int16_t)speed_kmh)
+				screen->maximum_speed = speed_kmh;
+		}
+		current_object->x = current_object->speedometer.units_x;
+		current_object->y = current_object->speedometer.digits_y;
+		do
+		{
+			digit = 0u;
+			divx_pair(0xAu, &speed_kmh, &digit);
+			current_object->frame = digit;
+			saved_speed_kmh = speed_kmh;
+			draw_object(state_code);
+			speed_kmh = saved_speed_kmh;
+			current_object->x -= 8u;
+		} while ((uint16_t)speed_kmh != 0u);
+		return;
+	}
+}
+
+/* The speed in km/h at the bottom right: state 0 sets it up (digits of animation 12, units_x, digits_y)
+   and clears the screen's maximum (maximum_speed), sum (speed_sum) and count (speed_samples); 1 each
+   frame the car's speed / 88 into screen shown_speed, and while moving adds it to the sum, counts it and
+   keeps the maximum (for the LCD's pages), then draws its digits from the units leftwards. */
+static void speedometer_update_japan(void)
+{
+	uint16_t state_code = 0;
+	uint32_t animation = 0, digit = 0, speed_kmh = 0;
+	uint32_t saved_speed_kmh = 0;
+
+	switch (current_object->state)
+	{
+	case 0:
+		current_object->state++;
+		animation = SPEED_DIGITS;
+		current_object->palette = 0x48u;
+		current_object->draw_mode = 8u;
+		current_object->depth_layer = 0x19Eu;
+		current_object->speedometer.units_x = 0x118u;
+		current_object->speedometer.digits_y = 0xCEu;
+		screen->speed_sum = 0u;
+		screen->speed_samples = 0u;
+		screen->maximum_speed = 0;
+		animation_start(animation);
+		return;
+	case 1:
+		speed_kmh = host_of(player_car)->object->player_car.speed;
+		screen->shown_speed = speed_kmh;
+		if (speed_kmh != 0u)
+		{
+			speed_kmh = speed_kmh / 0x88u;
+			screen->shown_speed = speed_kmh;
+			screen->speed_sum += speed_kmh;
+			screen->speed_samples++;
+			if (screen->maximum_speed < (int16_t)speed_kmh)
+				screen->maximum_speed = speed_kmh;
+		}
+		current_object->x = current_object->speedometer.units_x;
+		current_object->y = current_object->speedometer.digits_y;
+		do
+		{
+			digit = 0u;
+			divx_pair(0xAu, &speed_kmh, &digit);
+			current_object->frame = digit;
+			saved_speed_kmh = speed_kmh;
+			draw_object(state_code);
+			speed_kmh = saved_speed_kmh;
+			current_object->x -= 8u;
+		} while ((uint16_t)speed_kmh != 0u);
+		return;
+	}
+}
+
+/* speedometer_update: the region's (game_region): speedometer_update_world, speedometer_update_usa */
+void speedometer_update(void)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		speedometer_update_usa();
+		return;
+	default:
+		speedometer_update_world();
+		return;
+	}
+}
+
 /* The km/h after the speed: state 0 sets it up (animation 10 at 127, CE), 1 draws it. */
-void speed_unit_update(void)
+static void speed_unit_update_world(void)
 {
 	uint32_t animation = 0;
 
@@ -110,6 +231,66 @@ void speed_unit_update(void)
 	current_object->x = 0x127u;
 	current_object->y = 0xCEu;
 	animation_start(animation);
+}
+
+/* The mph after the speed: state 0 sets it up (animation 11 at 127, CE), 1 draws it. */
+static void speed_unit_update_usa(void)
+{
+	uint32_t animation = 0;
+
+	switch (current_object->state)
+	{
+	case 0:
+		break;
+	case 1:
+		draw_object(0u);
+		return;
+	}
+	current_object->state++;
+	animation = SPEED_UNIT_MPH;
+	current_object->palette = 0x47u;
+	current_object->draw_mode = 8u;
+	current_object->depth_layer = 0x19Eu;
+	current_object->x = 0x127u;
+	current_object->y = 0xCEu;
+	animation_start(animation);
+}
+
+/* The km/h after the speed: state 0 sets it up (animation 10 at 127, CE), 1 draws it. */
+static void speed_unit_update_japan(void)
+{
+	uint32_t animation = 0;
+
+	switch (current_object->state)
+	{
+	case 0:
+		break;
+	case 1:
+		draw_object(0u);
+		return;
+	}
+	current_object->state++;
+	animation = SPEED_UNIT_KMH;
+	current_object->palette = 0x47u;
+	current_object->draw_mode = 8u;
+	current_object->depth_layer = 0x19Eu;
+	current_object->x = 0x127u;
+	current_object->y = 0xCEu;
+	animation_start(animation);
+}
+
+/* speed_unit_update: the region's (game_region): speed_unit_update_world, speed_unit_update_usa */
+void speed_unit_update(void)
+{
+	switch (game_region)
+	{
+	case REGION_USA:
+		speed_unit_update_usa();
+		return;
+	default:
+		speed_unit_update_world();
+		return;
+	}
 }
 
 /* The gear at the bottom right, and the shifting: state 0 sets it up (gear_indicator_animations by the

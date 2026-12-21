@@ -220,6 +220,9 @@ const void *rom_view(unsigned kind, uint32_t address);
    arrays and the native records they and the tables of records lead to: NULL, or what failed, in words for the
    player */
 const char *assets_load(const char *folder);
+/* The same with the program's data from another folder than 'folder' (its data/ and the names of its tables there): a
+   region's (game/region.h: assets/regions/NAME), whose program has its own data at its own places; NULL: 'folder' */
+const char *assets_load_region(const char *folder, const char *data_folder);
 
 /* The data at an address of the program's data the game holds (a pointer it keeps): the piece's bytes
    there. The board decodes the program's chips more than once (the code's four times below 0x100000, the

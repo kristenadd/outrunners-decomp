@@ -983,6 +983,8 @@ const void *perspective_scales_data;
 const void *depth_layers_by_depth_data;
 const void *kanji_row_pixels_data;
 const void *kanji_font_data;
+const void *restart_backgrounds_data;
+const void *power_on_warning_text_data;
 
 /* the tables the game loads from its assets: their names, addresses and pointers */
 const game_table game_tables[] =
@@ -1430,9 +1432,11 @@ const game_table game_tables[] =
 	{ "depth_layers_by_depth", 0x1A0340u, &depth_layers_by_depth_data },
 	{ "kanji_row_pixels", 0x1A6340u, &kanji_row_pixels_data },
 	{ "kanji_font", 0x1CF000u, &kanji_font_data },
+	{ "restart_backgrounds", 0x000000u, &restart_backgrounds_data },
+	{ "power_on_warning_text", 0x000000u, &power_on_warning_text_data },
 };
 
-const size_t game_table_count = 443;
+const size_t game_table_count = 445;
 
 /* those of them that hold links into the program's data, which the loader makes arrays of
    pointers of (memory.ROM_LINK_TABLES) */
@@ -2207,9 +2211,10 @@ const game_record_table game_record_tables[] =
 	{ &manual_picked_palettes_data, ROM_RECORD_palette_block_list },
 	{ &automatic_picked_palettes_data, ROM_RECORD_palette_block_list },
 	{ &no_background_palettes_data, ROM_RECORD_palette_block_list },
+	{ &restart_backgrounds_data, ROM_RECORD_background_setup },
 };
 
-const size_t game_record_table_count = 88;
+const size_t game_record_table_count = 89;
 
 /* those of them that hold links into an array of the layers' memories, which the loader makes arrays
    of pointers to its values */

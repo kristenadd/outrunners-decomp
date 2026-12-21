@@ -9,7 +9,7 @@
  *
  *    license:BSD-3-Clause
  *    Usage: orunners [--script FILE [--fast]] [--hashes FILE] [--video-hashes FILE] [--sound-hashes FILE]
- *                    [--assets FOLDER]
+ *                    [--assets FOLDER] [--region world|usa|japan]
  *
  *    The game (src/) and the board (runtime/) run as they are: this file only wraps them. Where the board
  *    has its hooks, the port does its part: when VBLANK starts the video draws both screens and the port
@@ -18,7 +18,9 @@
  *    frame's sound and waits for the frame's time (60 a second) to pass. What the board keeps with the power
  *    off is kept in two files, beside the executable on Windows and in the user's folder for the game
  *    elsewhere (saves_folder): orunners.eeprom the EEPROM (the settings and their copy), orunners.bookkeeping
- *    the part of the sound board's RAM the game keeps on the battery (the bookkeeping, the ten course records
+ *    (orunners_usa.eeprom and the rest for another region's program: game/region.h, as each region's program sees
+ *    another's settings as a new program's and puts its defaults back) the part of the sound board's RAM the game
+ *    keeps on the battery (the bookkeeping, the ten course records
  *    and the credits among it, its checksum and its copy), each value low byte first as the V70 holds it, so
  *    that the files are the same on a processor of either byte order.
  *
@@ -52,6 +54,7 @@
 #include "s32/video.h"
 #include "sound/output.h"
 #include "game/assets.h"
+#include "game/region.h"
 
 #include <SDL.h>
 
@@ -76,7 +79,7 @@
 #define BACKUP_RAM_SIZE     0xfa
 
 #define USAGE "Usage: orunners [--script FILE [--fast]] [--hashes FILE] [--video-hashes FILE] [--sound-hashes FILE]" \
-	" [--assets FILE]"
+	" [--assets FILE] [--region world|usa|japan]"
 
 static SDL_Window *window;
 static SDL_Renderer *renderer;
@@ -529,6 +532,14 @@ int main(int argc, char **argv)
 			fast = true;
 		else if (strcmp(argv[index], "--assets") == 0 && index + 1 < argc)
 			assets_path = argv[++index];
+		else if (strcmp(argv[index], "--region") == 0 && index + 1 < argc)
+		{
+			const int region = game_region_named(argv[++index]);
+
+			if (region < 0)
+				return fail("Unknown region.", "--region: world, usa or japan");
+			game_region = (game_region_id)region;
+		}
 		else
 			return fail("Unknown option.", USAGE);
 	}
@@ -550,8 +561,13 @@ int main(int argc, char **argv)
 
 	base = SDL_GetBasePath();
 	saves = saves_folder();
-	snprintf(eeprom_path, sizeof(eeprom_path), "%sorunners.eeprom", saves ? saves : "");
-	snprintf(backup_ram_path, sizeof(backup_ram_path), "%sorunners.bookkeeping", saves ? saves : "");
+	{
+		/* (each region's own: a region's program puts its defaults back in another's settings) */
+		const char *suffix = game_region == REGION_WORLD ? "" : game_region == REGION_USA ? "_usa" : "_japan";
+
+		snprintf(eeprom_path, sizeof(eeprom_path), "%sorunners%s.eeprom", saves ? saves : "", suffix);
+		snprintf(backup_ram_path, sizeof(backup_ram_path), "%sorunners%s.bookkeeping", saves ? saves : "", suffix);
+	}
 	{
 		/* the folder of the game's assets: --assets, else beside the executable, beside the .app on macOS, in
 		   the folder of what the game keeps, or in the current folder */
@@ -581,7 +597,17 @@ int main(int argc, char **argv)
 		}
 		if (!found)
 			return fail("The game's assets are missing.", "No folder 'assets' beside the game.");
-		if ((problem = assets_load(found)) != NULL)
+		if (game_region != REGION_WORLD)
+		{
+			/* (the region's program data: assets/regions/NAME, which the build takes out of its chips) */
+			char data_folder[1300];
+
+			snprintf(data_folder, sizeof(data_folder), "%s/regions/%s", found, game_region_name(game_region));
+			problem = assets_load_region(found, data_folder);
+		}
+		else
+			problem = assets_load(found);
+		if (problem != NULL)
 			return fail("The game's assets cannot be read.", problem);
 	}
 	SDL_free(base);

@@ -12,7 +12,7 @@
  *    Usage: orunners_headless [--frames N] [--hashes FILE] [--script FILE] [--dump-frame N --dump-dir DIR]
  *                             [--video-hashes FILE] [--video-dump N ... --video-dir DIR] [--sound-hashes FILE]
  *                             [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE]
- *                             [--assets FOLDER] [--video-parts N]
+ *                             [--assets FOLDER] [--video-parts N] [--region world|usa|japan]
  *    The game's data is its assets (game/assets.h), the files extract_assets.py writes: --assets, or the
  *    folder 'assets' beside the executable, or the one in the current folder (a run from the repository).
  *    The scaffold (ORUNNERS_SCAFFOLD) runs the original code, so it reads the ROM set in rom/ instead.
@@ -41,6 +41,7 @@
 #include "game/extract.h"
 #else
 #include "game/assets.h"
+#include "game/region.h"
 #endif
 #ifdef ORUNNERS_SOUND_REFERENCE
 #include "bus.h"
@@ -56,7 +57,7 @@
 
 #define USAGE "Usage: orunners_headless [--frames N] [--hashes FILE] [--script FILE] [--dump-frame N --dump-dir DIR]" \
 	" [--video-hashes FILE] [--video-dump N ... --video-dir DIR] [--sound-hashes FILE]" \
-	" [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE] [--assets FOLDER] [--video-parts N]\n"
+	" [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE] [--assets FOLDER] [--video-parts N] [--region world|usa|japan]\n"
 #define MAX_VIDEO_DUMPS 64
 #define CENSUS_SLOTS (1u << 22)     /* open addressing for the censuses' hashes */
 #define TILE_CENSUS_EVERY 30        /* the tilemaps are looked at every this many frames */
@@ -299,6 +300,17 @@ static void on_controls_update(void)
 #ifndef ORUNNERS_SCAFFOLD
 static char beside_layout[1100];
 
+/* The assets in 'folder', with the region's program data (game/region.h: regions/NAME in it) */
+static const char *load_region_assets(const char *folder)
+{
+	char data_folder[1200];
+
+	if (game_region == REGION_WORLD)
+		return assets_load(folder);
+	snprintf(data_folder, sizeof(data_folder), "%s/regions/%s", folder, game_region_name(game_region));
+	return assets_load_region(folder, data_folder);
+}
+
 /* The game's assets (game/assets.h): 'given', else the folder 'assets' beside the executable, else the one
    in the current folder (a run from the repository); NULL, or what failed */
 static const char *load_assets(const char *program, const char *given)
@@ -309,15 +321,15 @@ static const char *load_assets(const char *program, const char *given)
 	FILE *probe;
 
 	if (given)
-		return assets_load(given);
+		return load_region_assets(given);
 	snprintf(folder, sizeof(folder), "%.*sassets", last ? (int)(last - program + 1) : 0, program);
 	snprintf(beside_layout, sizeof(beside_layout), "%s/data/layout.json", folder);
 	if ((probe = fopen(beside_layout, "rb")) != NULL)
 	{
 		fclose(probe);
-		return assets_load(folder);
+		return load_region_assets(folder);
 	}
-	return assets_load("assets");
+	return load_region_assets("assets");
 }
 #endif
 
@@ -325,6 +337,9 @@ int main(int argc, char **argv)
 {
 	const char *hashes_path = NULL;
 	const char *script_path = NULL;
+#ifndef ORUNNERS_SCAFFOLD
+	const char *region_name = getenv("ORUNNERS_REGION");    /* (the region the tools work on: tools/regions) */
+#endif
 	const char *video_hashes_path = NULL;
 	const char *sound_hashes_path = NULL;
 	const char *sprite_census_path = NULL;
@@ -373,6 +388,10 @@ int main(int argc, char **argv)
 			memory_census_path = argv[++index];
 		else if (strcmp(argv[index], "--assets") == 0 && index + 1 < argc)
 			assets_path = argv[++index];
+#ifndef ORUNNERS_SCAFFOLD
+		else if (strcmp(argv[index], "--region") == 0 && index + 1 < argc)
+			region_name = argv[++index];
+#endif
 		else
 		{
 			fprintf(stderr, USAGE);
@@ -391,6 +410,13 @@ int main(int argc, char **argv)
 		}
 	}
 #else
+	if (region_name && game_region_named(region_name) < 0)
+	{
+		fprintf(stderr, "--region: %s is none of world, usa, japan\n", region_name);
+		return 1;
+	}
+	if (region_name)
+		game_region = (game_region_id)game_region_named(region_name);
 	{
 		const char *problem = load_assets(argv[0], assets_path);
 

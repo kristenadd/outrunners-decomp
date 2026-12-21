@@ -1,0 +1,4 @@
+# Tables of the program's data only the C written by hand reads (tools/regions/hand): name, C type of its values.
+# tools/regions/merge.py adds them to table.c's registry (at address 0: the loader finds them by name in the
+# region's assets) and to ram.h
+power_on_warning_text uint8_t   # JAPAN: game_mode_power_on's warning
