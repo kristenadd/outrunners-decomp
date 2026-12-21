@@ -13,3 +13,4 @@ __pycache__/
 .claude/scheduled_tasks.lock
 CLAUDE.md
 ports/android/debug.keystore
+.DS_Store
