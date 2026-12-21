@@ -19,11 +19,15 @@ typedef struct launch_settings
 } launch_settings;
 
 /* Sets them in the board's EEPROM before the game starts, so that it loads them: 1 done, 0 nothing to change, -1
-   the EEPROM has no settings of the game's yet (it writes its defaults when it starts: settings_apply after) */
+   the EEPROM's settings are ones the game will repair when it starts (settings_apply after). A new EEPROM gets the
+   game's defaults first, with the attract mode's sound on unless 'wanted' says */
 int settings_apply_before_boot(const launch_settings *wanted);
 
 /* Sets them in the game's settings and the board's EEPROM once the game has loaded its settings (after its first
    frame): true if anything changed. What the game has already drawn from them stays until it draws it again */
 bool settings_apply(const launch_settings *wanted);
+
+/* What the last call changed, for the log: the settings' names */
+const char *settings_changes(void);
 
 #endif

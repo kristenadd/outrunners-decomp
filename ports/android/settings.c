@@ -19,6 +19,21 @@
 
 #define SETTINGS_LENGTH 0x3A    /* the bytes the checksum covers, from eeprom_write_count on */
 #define COIN_SETTINGS   0x1A    /* the test mode's list of coin settings, the last FREE PLAY */
+#define MAGIC_SETTINGS  0x41323353u    /* "S32A": the game's settings (load_settings) */
+#define MAGIC_SEGA      0x41474553u    /* "SEGA": the factory's, which the game replaces with its defaults */
+
+static char changes[160];
+
+const char *settings_changes(void)
+{
+	return changes;
+}
+
+static void note(const char *name)
+{
+	strncat(changes, changes[0] ? ", " : "", sizeof(changes) - strlen(changes) - 1);
+	strncat(changes, name, sizeof(changes) - strlen(changes) - 1);
+}
 
 static void set(uint8_t *setting, int value, bool *changed)
 {
@@ -34,15 +49,27 @@ static void set(uint8_t *setting, int value, bool *changed)
 static bool apply(struct eeprom_contents *eeprom, const launch_settings *wanted)
 {
 	struct settings *settings = &eeprom->settings;
-	bool changed = false;
+	bool changed = false, one = false;
 
+	changes[0] = '\0';
 	if (wanted->difficulty >= 1 && wanted->difficulty <= 8)
-		set(&settings->game_difficulty, wanted->difficulty - 1, &changed);
+		set(&settings->game_difficulty, wanted->difficulty - 1, &one);
+	if (one)
+		note("difficulty");
+	changed |= one;
+	one = false;
 	if (wanted->time >= -5 && wanted->time <= 5)
 		for (int stage = 0; stage < 6; stage++)
-			set((uint8_t *)&settings->time_difficulty[stage], wanted->time, &changed);
+			set((uint8_t *)&settings->time_difficulty[stage], wanted->time, &one);
+	if (one)
+		note("time");
+	changed |= one;
+	one = false;
 	if (wanted->attract_sound >= 0)
-		set(&settings->advertise_sound, wanted->attract_sound ? 1 : 0, &changed);
+		set(&settings->advertise_sound, wanted->attract_sound ? 1 : 0, &one);
+	if (one)
+		note("attract sound");
+	changed |= one;
 	if (wanted->free_play > 0 && settings->free_play == 0)
 	{
 		/* the coin setting whose record has no coins (FREE PLAY), as the test mode sets it */
@@ -56,6 +83,7 @@ static bool apply(struct eeprom_contents *eeprom, const launch_settings *wanted)
 				settings->second_chute_multiplier = 1;
 				settings->free_play = 0xff;
 				changed = true;
+				note("free play");
 				break;
 			}
 	}
@@ -71,6 +99,7 @@ static bool apply(struct eeprom_contents *eeprom, const launch_settings *wanted)
 		settings->second_chute_multiplier = record->second_multiplier;
 		settings->free_play = 0;
 		changed = true;
+		note("free play");
 	}
 	if (changed)
 	{
@@ -95,9 +124,27 @@ int settings_apply_before_boot(const launch_settings *wanted)
 	memset(&eeprom, 0, sizeof(eeprom));
 	for (uint32_t word = 0; word < S32_EEPROM_WORDS; word++)
 		eeprom_contents_set_halfword(&eeprom, word, s32_board.eeprom.data[word]);
+	if (eeprom.magic != MAGIC_SETTINGS && eeprom.magic != MAGIC_SEGA)
+	{
+		/* a new EEPROM: the defaults, as load_settings writes them for one without the S32A mark, so that the
+		   game starts with the settings asked for (it copies the coin settings into its link's record when it
+		   starts: set later, they would not last) */
+		launch_settings first = *wanted;
+
+		eeprom = default_settings;
+		eeprom.signature = signature_checksum();
+		settings->checksum = crc16_eeprom_contents(&eeprom, &settings->eeprom_write_count, SETTINGS_LENGTH);
+		eeprom.backup_settings.checksum = settings->checksum;
+		if (first.attract_sound < 0)
+			first.attract_sound = 1;    /* (the port's default: the game's is off) */
+		apply(&eeprom, &first);
+		eeprom_to_board(&eeprom);
+		return 1;
+	}
 	/* settings load_settings keeps as they are: written by the game (its checksum right, the backup the same) */
-	if (settings->checksum != crc16_eeprom_contents(&eeprom, &settings->eeprom_write_count, SETTINGS_LENGTH)
-		|| memcmp(settings, &eeprom.backup_settings, sizeof(*settings)) != 0 || eeprom.magic == 0)
+	if (eeprom.magic != MAGIC_SETTINGS || eeprom.signature != signature_checksum()
+		|| settings->checksum != crc16_eeprom_contents(&eeprom, &settings->eeprom_write_count, SETTINGS_LENGTH)
+		|| memcmp(settings, &eeprom.backup_settings, sizeof(*settings)) != 0)
 		return -1;
 	if (!apply(&eeprom, wanted))
 		return 0;

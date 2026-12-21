@@ -35,7 +35,8 @@
  *    frame rate and the time each part of a frame takes (logcat -s OutRunners).
  *    The game's own settings (its test mode's), each kept in its EEPROM from then on; strings, ints or booleans:
  *    difficulty 1-8 (GAME DIFFICULTY, 1 the easiest), time -5 to 5 (TIME DIFFICULTY of every stage, in seconds:
- *    more is more time), free_play (or freeplay) 1 or 0 (0: one coin one credit), attract_sound 1 or 0 (ADVERTISE SOUND).
+ *    more is more time), free_play (or freeplay) 1 or 0 (0: one coin one credit), attract_sound 1 or 0 (ADVERTISE SOUND;
+ *    on in a new EEPROM, where the game's default is off).
  *    For tests: script, a control script (runtime/include/s32/script.h, tests/controls) the game plays instead of the
  *    controls, from a blank EEPROM and sound RAM it does not keep, and quits at its end; video_hashes, a file the hash
  *    of each frame's two screens goes in, as ports/headless writes it (draw both: screen "both").
@@ -115,7 +116,7 @@ static int shown_screens = 1;          /* bits: 1 left, 2 right */
 static char saves[512];
 static s32_script *script;
 static launch_settings wanted_settings = { -1, -99, -1, -1 };
-static bool settings_after_boot;     /* the EEPROM was blank: the settings go in once the game wrote its own */
+static bool settings_after_boot;     /* the EEPROM's settings were bad: they go in once the game repaired them */
 static FILE *video_hashes;
 
 /* ---- small things ---- */
@@ -1207,7 +1208,7 @@ static void on_frame_done(void)
 
 	if (program_frames() == 1 && settings_after_boot && settings_apply(&wanted_settings))
 	{
-		LOG("Settings from the intent written to the EEPROM");
+		LOG("Settings written to the EEPROM after the game's first frame: %s", settings_changes());
 		save_eeprom();
 	}
 	if (program_frames() % 600 == 0 && !script)
@@ -1347,11 +1348,11 @@ void android_main(struct android_app *state)
 		switch (settings_apply_before_boot(&wanted_settings))
 		{
 			case 1:
-				LOG("Settings from the intent written to the EEPROM");
+				LOG("Settings written to the EEPROM: %s", settings_changes());
 				save_eeprom();
 				break;
 			case -1:
-				settings_after_boot = true;
+				settings_after_boot = true;    /* (the game repairs its settings when it starts: after that) */
 				break;
 			default:
 				break;

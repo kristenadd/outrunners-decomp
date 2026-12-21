@@ -69,15 +69,15 @@ left out keeps what was there.
 
 These are the game's own settings, the ones its test mode (the operator's menu) sets. The game keeps them in its
 EEPROM, so they stay until changed again, by another launch or in the test mode. They're written before the game
-boots, so it starts with them (on the very first start, when the game hasn't written its EEPROM yet, they go in
-after its first frame).
+boots, so it starts with them. On the first start the port writes the game's defaults into the new EEPROM first,
+as the game would, then the extras.
 
 | Extra | Values | Test mode's | What it does |
 |---|---|---|---|
 | `difficulty` | `1`–`8` | GAME DIFFICULTY | 1 the easiest, 8 the hardest (the game sets how much traffic it puts on the road by it). The game's default is 4. |
 | `time` | `-5`–`5` | TIME DIFFICULTY | Seconds added to (or taken from) the time limit of every stage, the pre-stage and the final stage too. 0, the game's default, is its normal time. |
 | `free_play` (or `freeplay`) | `1`/`true`/`on`, `0`/`false`/`off` | COIN ASSIGNMENTS: FREE PLAY | Free play: START starts a game with no coin. Off sets one coin, one credit (the game's default). |
-| `attract_sound` | `1`/`on`, `0`/`off` | ADVERTISE SOUND | Sound in the attract mode. Off by default. |
+| `attract_sound` | `1`/`on`, `0`/`off` | ADVERTISE SOUND | Sound in the attract mode. The game's default is off; this port's is on (written on the first start, into the new EEPROM); after that the game's test mode or this extra decides. |
 
 **Speed units:** this program's speedometer only shows km/h. The `orunners` set's program has no units setting and
 draws the km/h graphic itself, so there is no `mph` extra.
