@@ -24,6 +24,10 @@
  *    has a mixer and a palette of its own, and sprites of its own: a sprite goes to one screen's frame
  *    buffers or the other's, as bit 11 of its fourth word says.
  *
+ *    A port can draw a frame on several threads (s32_video_parallel): the layers, then the mixer, are drawn
+ *    in bands of rows, each band by its own thread, into the same buffers, so the frame is the same as one
+ *    drawn on one thread. And a port that shows one screen can leave the other undrawn (s32_video_screens).
+ *
  *    Video RAM holds the tilemap pages (32 x 16 cells of a 16x16 tile, 0x400 bytes each), the text cells
  *    and their graphics, the bitmap layer, the line tables, and the registers at 0x31FF00.
  */
@@ -121,10 +125,22 @@ static struct
 	                                                       list draws into the other */
 	int shown_sprites;
 	uint32_t frame[S32_SCREENS][HEIGHT][WIDTH];
-	clip_runs runs;
+	int drawn;                              /* s32_video_draw_frame's: the layers drawn, as bits by LAYER_ */
 } video;
 
 static const uint16_t transparent_row[WIDTH] = { 0 };
+
+/* the bands' clip runs: each band of rows works out its own (a part of s32_video_parallel) */
+#define PARTS_MAX 8
+static clip_runs runs_of_part[PARTS_MAX];
+
+void (*s32_video_parallel)(void (*task)(int part, int parts)) = NULL;
+int s32_video_screens = (1 << S32_SCREENS) - 1;
+
+static bool screen_wanted(int screen)
+{
+	return (s32_video_screens >> screen) & 1;
+}
 
 /* ---- the board's memories ---- */
 
@@ -325,7 +341,7 @@ static void line_window(int number, int line, bool flip, uint32_t table, const a
 
 /* A layer's runs: 'selected' picks windows 0-4. The first run of each row is drawn when the layer draws
    outside its windows (or has them off), and the runs alternate from there. */
-static bool find_clip_runs(bool enabled, bool outside, int selected, clip_runs *runs)
+static bool find_clip_runs(bool enabled, bool outside, int selected, clip_runs *runs, int top, int bottom)
 {
 	const bool flip = bit(video_register(0x00), 9);
 	const uint16_t line_control = video_register(0x04);
@@ -351,7 +367,7 @@ static bool find_clip_runs(bool enabled, bool outside, int selected, clip_runs *
 		if (set & selected)
 			merge_windows(runs->lists[set], windows, order, set, &edges);
 
-	for (int y = edges.top; y < edges.bottom; y++)
+	for (int y = top; y <= bottom; y++)
 	{
 		int crossing = 0;
 		area row_windows[5];
@@ -458,7 +474,7 @@ static uint16_t zoomed_pixel(const void *source, int x)
 
 /* NBG0 and NBG1: scrolled (with a fraction) and zoomed about a center. The steps are screen pixels per
    source pixel (0x200 = 1); the source moves by their reciprocal, in 12.20. */
-static void draw_zoomed(int number)
+static void draw_zoomed(int number, clip_runs *runs, int top, int bottom)
 {
 	const uint32_t scroll = 0x10 + 8 * (uint32_t)number;
 	const uint32_t center = 0x30 + 4 * (uint32_t)number;
@@ -473,7 +489,7 @@ static void draw_zoomed(int number)
 	uint32_t x_start;
 	uint32_t source_y;
 	const bool first_drawn = find_clip_runs(bit(video_register(0x02), 11 + number), bit(video_register(0x02), 6 + number),
-		(video_register(0x06) >> (4 * number)) & 0x0f, &video.runs);
+		(video_register(0x06) >> (4 * number)) & 0x0f, runs, top, bottom);
 
 	flips_of(number, &flip_x, &flip_y);
 	if (x_zoom < 0x80)
@@ -503,12 +519,13 @@ static void draw_zoomed(int number)
 		x_step = 0u - x_step;
 	}
 
-	for (int y = video.visible.top; y <= video.visible.bottom; y++, source_y += y_step)
+	source_y += (uint32_t)(top - video.visible.top) * y_step;    /* (the band's first row) */
+	for (int y = top; y <= bottom; y++, source_y += y_step)
 	{
 		const int half = (source_y >> 27) & 2;
 		const zoomed_row row = { { pages[half], pages[half + 1] }, bank, (source_y >> 20) & 0xff, x_start, x_step };
 
-		draw_row(&video.layers[LAYER_NBG0 + number], y, video.runs.lists[video.runs.list_of_row[y]], first_drawn,
+		draw_row(&video.layers[LAYER_NBG0 + number], y, runs->lists[runs->list_of_row[y]], first_drawn,
 			zoomed_pixel, &row);
 	}
 }
@@ -532,7 +549,7 @@ static uint16_t scrolled_pixel(const void *source, int x)
 
 /* NBG2 and NBG3: scrolled, and row by row the line table can add to the column (row scroll) or pick
    the source row (row select). Register 0x04 turns those on; its top bits place the table. */
-static void draw_scrolled(int number)
+static void draw_scrolled(int number, clip_runs *runs, int top, int bottom)
 {
 	const uint16_t line_control = video_register(0x04);
 	const uint32_t table = (uint32_t)(line_control >> 10) * 0x400 + 0x100 * (uint32_t)(number - 2);
@@ -546,10 +563,10 @@ static void draw_scrolled(int number)
 	bool flip_x;
 	bool flip_y;
 	const bool first_drawn = find_clip_runs(bit(video_register(0x02), 11 + number), bit(video_register(0x02), 6 + number),
-		(video_register(0x06) >> (4 * number)) & 0x0f, &video.runs);
+		(video_register(0x06) >> (4 * number)) & 0x0f, runs, top, bottom);
 
 	flips_of(number, &flip_x, &flip_y);
-	for (int y = video.visible.top; y <= video.visible.bottom; y++)
+	for (int y = top; y <= bottom; y++)
 	{
 		const int line = flip_y ? video.visible.bottom - y : y;
 		int source_y = y_scroll + line;
@@ -565,17 +582,17 @@ static void draw_scrolled(int number)
 		row.pages[1] = pages[((source_y >> 7) & 2) + 1];
 		row.bank = bank;
 		row.line = source_y & 0xff;
-		draw_row(&video.layers[LAYER_NBG0 + number], y, video.runs.lists[video.runs.list_of_row[y]], first_drawn,
+		draw_row(&video.layers[LAYER_NBG0 + number], y, runs->lists[runs->list_of_row[y]], first_drawn,
 			scrolled_pixel, &row);
 	}
 }
 
 /* The text layer, with no scroll and no windows; the screen's flip turns the whole 512 x 256 map */
-static void draw_text(void)
+static void draw_text(int top, int bottom)
 {
 	const bool flip = bit(video_register(0x00), 9);
 
-	for (int y = video.visible.top; y <= video.visible.bottom; y++)
+	for (int y = top; y <= bottom; y++)
 		for (int x = video.visible.left; x <= video.visible.right; x++)
 			video.layers[LAYER_TEXT].pixels[y][x] = flip ? text_pixel(255 - y, 511 - x) : text_pixel(y, x);
 }
@@ -605,33 +622,34 @@ static uint16_t bitmap_pixel(const void *source, int x)
 
 /* The bitmap layer: 512 pixels a row from the start of video RAM, 4 or 8 bits each (register 0x00
    bit 11), scrolled by registers 0x88 and 0x8A, its palette from 0x8C; window 4 clips it */
-static void draw_bitmap(void)
+static void draw_bitmap(clip_runs *runs, int top, int bottom)
 {
 	const bool bits8 = bit(video_register(0x00), 11);
 	const int x_scroll = video_register(0x88) & 0x1ff;
 	const int y_scroll = video_register(0x8a) & 0x1ff;
 	const int color = (video_register(0x8c) << 4) & 0x1fff0 & ~((1 << (bits8 ? 8 : 4)) - 1);
-	const bool first_drawn = find_clip_runs(bit(video_register(0x02), 15), bit(video_register(0x02), 10), 0x10, &video.runs);
+	const bool first_drawn = find_clip_runs(bit(video_register(0x02), 15), bit(video_register(0x02), 10), 0x10, runs, top,
+		bottom);
 
-	for (int y = video.visible.top; y <= video.visible.bottom; y++)
+	for (int y = top; y <= bottom; y++)
 	{
 		const bitmap_row row = {
 			bits8 ? 512 * (uint32_t)((y + y_scroll) & 0xff) : 128 * (uint32_t)((y + y_scroll) & 0x1ff),
 			x_scroll, color, bits8
 		};
 
-		draw_row(&video.layers[LAYER_BITMAP], y, video.runs.lists[video.runs.list_of_row[y]], first_drawn,
+		draw_row(&video.layers[LAYER_BITMAP], y, runs->lists[runs->list_of_row[y]], first_drawn,
 			bitmap_pixel, &row);
 	}
 }
 
 /* The backdrop: one color for the screen, or one per line (register 0x5E bit 15), wrapping at 511 */
-static void draw_backdrop(void)
+static void draw_backdrop(int top, int bottom)
 {
 	const uint16_t control = video_register(0x5e);
 	const bool flip = bit(video_register(0x00), 9);
 
-	for (int y = video.visible.top; y <= video.visible.bottom; y++)
+	for (int y = top; y <= bottom; y++)
 	{
 		const int color = (control & 0x1e00) + (bit(control, 15) ? (control + y) & 0x1ff : 0);
 		uint16_t *row = video.layers[LAYER_BACKDROP].pixels[flip ? video.visible.bottom - y : y];
@@ -668,7 +686,8 @@ static void observe_tilemap(int number)
 	}
 }
 
-static int draw_layers(void)
+/* The layers the registers leave on, as bits by LAYER_ (the backdrop's is not among them) */
+static int layers_on(void)
 {
 	const uint16_t control = video_register(0x00);
 	const uint16_t off = video_register(0x02);
@@ -676,45 +695,36 @@ static int draw_layers(void)
 	int drawn = 0;
 
 	if (!bit(off, 0) && !bit(more_off, 1))
-	{
-		draw_zoomed(0);
-		if (s32_video_tile_observer != NULL)
-			observe_tilemap(0);
 		drawn |= 1 << LAYER_NBG0;
-	}
 	if (!bit(off, 1) && !bit(more_off, 2))
-	{
-		draw_zoomed(1);
-		if (s32_video_tile_observer != NULL)
-			observe_tilemap(1);
 		drawn |= 1 << LAYER_NBG1;
-	}
 	if (!bit(off, 2) && !bit(more_off, 3) && !bit(control, 12))
-	{
-		draw_scrolled(2);
-		if (s32_video_tile_observer != NULL)
-			observe_tilemap(2);
 		drawn |= 1 << LAYER_NBG2;
-	}
 	if (!bit(off, 3) && !bit(more_off, 4) && !bit(control, 13))
-	{
-		draw_scrolled(3);
-		if (s32_video_tile_observer != NULL)
-			observe_tilemap(3);
 		drawn |= 1 << LAYER_NBG3;
-	}
 	if (!bit(off, 4) && !bit(more_off, 0))
-	{
-		draw_text();
 		drawn |= 1 << LAYER_TEXT;
-	}
 	if (!bit(off, 5) && !bit(more_off, 5))
-	{
-		draw_bitmap();
 		drawn |= 1 << LAYER_BITMAP;
-	}
-	draw_backdrop();
 	return drawn;
+}
+
+/* The layers that are on, rows 'top' to 'bottom', with the band's clip runs */
+static void draw_layers(int drawn, clip_runs *runs, int top, int bottom)
+{
+	if (bit((uint32_t)drawn, LAYER_NBG0))
+		draw_zoomed(0, runs, top, bottom);
+	if (bit((uint32_t)drawn, LAYER_NBG1))
+		draw_zoomed(1, runs, top, bottom);
+	if (bit((uint32_t)drawn, LAYER_NBG2))
+		draw_scrolled(2, runs, top, bottom);
+	if (bit((uint32_t)drawn, LAYER_NBG3))
+		draw_scrolled(3, runs, top, bottom);
+	if (bit((uint32_t)drawn, LAYER_TEXT))
+		draw_text(top, bottom);
+	if (bit((uint32_t)drawn, LAYER_BITMAP))
+		draw_bitmap(runs, top, bottom);
+	draw_backdrop(top, bottom);
 }
 
 /* ---- sprites ---- */
@@ -798,7 +808,8 @@ static void draw_sprite_row(const sprite_drawing *sprite, bool from_ram, uint32_
 /* A sprite entry (8 words): flags, source height and width, screen height (and bank bits), screen
    width, y, x, the graphics' offset in the bank, and the color. Hands back how many more entries it
    takes: an indirect table kept in the list takes two. */
-static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *inside, const area *outside)
+static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *inside, const area *outside, int top,
+	int bottom, bool observe)
 {
 	static const uint16_t transparent_bits[4][4] = {
 		{ 0x7fff, 0x3fff, 0x1fff, 0x0fff },
@@ -844,7 +855,7 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 	sprite.color = 0x8000 | (sprite_word(entry + 7) & (sprite.bits8 ? 0x7f00 : 0x7ff0));
 	source_width = sprite.bits8 ? (size & 0x3f) : ((size >> 1) & 0x3f);
 	end_pen = bit(flags, 8) ? 0 : (sprite.bits8 ? 0xff : 0x0f);
-	if (source_width == 0 || source_height == 0 || width == 0 || height == 0)
+	if (source_width == 0 || source_height == 0 || width == 0 || height == 0 || !screen_wanted(screen))
 		return taken;
 
 	sprite.transparent_bits = transparent_bits[latched[4] & 3][latched[5] & 3];
@@ -860,7 +871,7 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 				(bit(latched[5], 0) ? 0x8000 : 0));
 	}
 
-	if (s32_video_sprite_observer != NULL && !from_ram)
+	if (observe && s32_video_sprite_observer != NULL && !from_ram)
 	{
 		/* the pixel each pen puts in the buffer, as put_sprite_pixel works it out */
 		uint16_t pixels[256];
@@ -925,7 +936,7 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 
 	for (int row = y; row != y_end; row += y_delta)
 	{
-		if (row >= inside->top && row <= inside->bottom)
+		if (row >= inside->top && row <= inside->bottom && row >= top && row <= bottom)
 		{
 			sprite.row = video.sprites[screen][video.shown_sprites ^ 1][row];
 			sprite.outside_row = row >= outside->top && row <= outside->bottom;
@@ -941,8 +952,9 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 
 /* The list in sprite RAM, 16 bytes an entry, its command in the top two bits of the first word: draw a
    sprite, set the clips (bit 12 the one to draw in, bit 13 the one to leave alone), jump (and with
-   bit 13, set the offset sprites can add), or end. */
-static void draw_sprite_list(void)
+   bit 13, set the offset sprites can add), or end. Only rows 'top' to 'bottom' are drawn (a band's: each
+   band goes through the whole list); 'observe': the sprite observer is called */
+static void draw_sprite_list(int top, int bottom, bool observe)
 {
 	const area screen = { 0, bit(s32_board.sprite_control_latched[6], 0) ? 415 : 319, 0, HEIGHT - 1 };
 	area inside = screen;
@@ -959,7 +971,7 @@ static void draw_sprite_list(void)
 		switch (command >> 14)
 		{
 			case 0:
-				number += 1 + draw_sprite(entry, x_offset, y_offset, &inside, &outside);
+				number += 1 + draw_sprite(entry, x_offset, y_offset, &inside, &outside, top, bottom, observe);
 				break;
 			case 1:
 				if (bit(command, 12))
@@ -993,20 +1005,24 @@ static void draw_sprite_list(void)
 	}
 }
 
+static void run_parts(void (*task)(int part, int parts));
+
+/* the list drawn in bands of rows, a part each (s32_video_parallel) */
+static void sprites_part(int part, int parts)
+{
+	draw_sprite_list(HEIGHT * part / parts, HEIGHT * (part + 1) / parts - 1, part == 0);
+}
+
 void s32_video_sprites(bool erase, bool draw)
 {
 	if (erase)
 		for (int screen = 0; screen < S32_SCREENS; screen++)
-		{
-			uint16_t *shown = &video.sprites[screen][video.shown_sprites][0][0];
-
-			for (size_t index = 0; index < (size_t)HEIGHT * WIDTH; index++)
-				shown[index] = 0xffff;
-		}
+			if (screen_wanted(screen))
+				memset(video.sprites[screen][video.shown_sprites], 0xff, sizeof(video.sprites[screen][0]));
 	if (draw)
 	{
 		video.shown_sprites ^= 1;
-		draw_sprite_list();
+		run_parts(sprites_part);
 	}
 }
 
@@ -1109,7 +1125,7 @@ uint16_t s32_video_sprite_pixel_color(int screen, uint16_t pixel)
 /* A screen's frame from the layers and its sprites: registers 0x00-0x1E give each sprite group its priority and palette, 0x20-0x2C
    each layer, 0x30-0x3A what each blends with, 0x40-0x4A two color offsets, 0x4C the sprite grouping and
    shadows, 0x4E blending */
-static void mix(int screen, int drawn)
+static void mix(int screen, int drawn, int top, int bottom)
 {
 	const uint16_t blend_control = mixer_register(screen, 0x4e);
 	const bool blending = bit(blend_control, 11);
@@ -1195,9 +1211,9 @@ static void mix(int screen, int drawn)
 	}
 
 	/* the sprite buffer is scanned flipped as the sprite controls say */
-	sprite_y = bit(sprite_flips, 1) ? video.visible.bottom : video.visible.top;
+	sprite_y = bit(sprite_flips, 1) ? video.visible.bottom - (top - video.visible.top) : top;
 	sprite_dy = bit(sprite_flips, 1) ? -1 : 1;
-	for (int y = video.visible.top; y <= video.visible.bottom; y++, sprite_y += sprite_dy)
+	for (int y = top; y <= bottom; y++, sprite_y += sprite_dy)
 	{
 		const uint16_t *rows[LAYERS];
 		int sprite_x = bit(sprite_flips, 0) ? video.visible.right : video.visible.left;
@@ -1251,9 +1267,46 @@ static void mix(int screen, int drawn)
 
 /* ---- the frame ---- */
 
+/* the rows of part 'part' of 'parts': bands of rows as even as can be */
+static void band_of(int part, int parts, int *top, int *bottom)
+{
+	const int rows = video.visible.bottom + 1 - video.visible.top;
+
+	*top = video.visible.top + rows * part / parts;
+	*bottom = video.visible.top + rows * (part + 1) / parts - 1;
+}
+
+static void layers_part(int part, int parts)
+{
+	int top, bottom;
+
+	band_of(part, parts, &top, &bottom);
+	draw_layers(video.drawn, &runs_of_part[part], top, bottom);
+}
+
+static void mix_part(int part, int parts)
+{
+	int top, bottom;
+
+	band_of(part, parts, &top, &bottom);
+	for (int screen = 0; screen < S32_SCREENS; screen++)
+		if (screen_wanted(screen) && s32_display_enabled(screen))
+			mix(screen, video.drawn, top, bottom);
+}
+
+/* a task in every part, on the port's threads or else on this one */
+static void run_parts(void (*task)(int part, int parts))
+{
+	if (s32_video_parallel)
+		s32_video_parallel(task);
+	else
+		task(0, 1);
+}
+
 void s32_video_draw_frame(void)
 {
 	const int width = bit(video_register(0x00), 15) ? 416 : 320;
+	bool any = false;
 
 	video.visible.left = 0;
 	video.visible.right = width - 1;
@@ -1261,8 +1314,6 @@ void s32_video_draw_frame(void)
 	video.visible.bottom = HEIGHT - 1;
 
 	/* each screen's I/O chip turns it on (CNT1); the layers they share are drawn once */
-	int drawn = -1;
-
 	for (int screen = 0; screen < S32_SCREENS; screen++)
 	{
 		if (!s32_display_enabled(screen))
@@ -1271,10 +1322,17 @@ void s32_video_draw_frame(void)
 				memset(video.frame[screen][y], 0, (size_t)width * sizeof(video.frame[screen][y][0]));
 			continue;
 		}
-		if (drawn < 0)
-			drawn = draw_layers();
-		mix(screen, drawn);
+		any = any || screen_wanted(screen);
 	}
+	if (!any)
+		return;
+	video.drawn = layers_on();
+	if (s32_video_tile_observer != NULL)
+		for (int number = 0; number < 4; number++)
+			if (bit((uint32_t)video.drawn, LAYER_NBG0 + number))
+				observe_tilemap(number);
+	run_parts(layers_part);
+	run_parts(mix_part);
 }
 
 void s32_video_init_graphics(const s32_graphics *graphics)

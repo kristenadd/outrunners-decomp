@@ -12,3 +12,4 @@ __pycache__/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 CLAUDE.md
+ports/android/debug.keystore

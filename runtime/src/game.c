@@ -241,20 +241,29 @@ static uint64_t native_state_hash(void)
 	return hash;
 }
 
-/* the frame's hash: the state as the C keeps it (native_state_hash) */
+/* the frame's hash: the state as the C keeps it (native_state_hash), worked out when it is asked for, in the
+   frame's end (program_frame_done), where the ports and the tools that compare ask for it: a port that plays the
+   game does not pay for it every frame (a few milliseconds a frame on a phone's processor) */
 static uint64_t frame_hash;
+static bool frame_hash_due;
 
 uint64_t program_state_hash(void)
 {
+	if (frame_hash_due)
+	{
+		frame_hash = native_state_hash();
+		frame_hash_due = false;
+	}
 	return frame_hash;
 }
 
 void frame_end(void)
 {
 	frames++;
-	frame_hash = native_state_hash();
+	frame_hash_due = true;
 	if (program_frame_done)
 		program_frame_done();
+	frame_hash_due = false;    /* (asked for after the frame's end, it is the last one worked out) */
 }
 
 /* ---- the game's two tasks ---- */

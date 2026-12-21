@@ -62,6 +62,16 @@ const uint32_t *s32_video_frame(int screen, int *width);
    right one's, as tools/core/system32/reference/s32ref writes it */
 uint64_t s32_video_frame_hash(void);
 
+/* For a port that draws a frame on several threads: called twice a frame (the layers, then the mixer), it runs
+   task(part, parts) once for every part from 0 to parts - 1 (at most 8), each part on a thread of its own or not,
+   and returns when all of them are done. Each part draws a band of rows of its own, so the frame is the same
+   however many parts there are. NULL, the default, draws the frame whole on the caller's thread */
+extern void (*s32_video_parallel)(void (*task)(int part, int parts));
+
+/* The screens drawn, a bit each (bit 0 the left screen): a port that shows one of them leaves the other's
+   sprites and mixer undrawn (its frame is then stale). Both, the default */
+extern int s32_video_screens;
+
 /* For tools that look at what the sprites are drawn with (the asset extractor's census): called for every
    sprite the list draws, before it is drawn, with the screen it goes to, its graphics' place in the sprite
    ROM (32-bit words, bank << 20 | offset), its size in words and rows, whether it is 8 bits a pen, whether it

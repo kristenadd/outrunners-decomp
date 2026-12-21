@@ -56,6 +56,9 @@ build/bin/orunners
 The build extracts the assets from your ROM set into `build/bin/assets`. Arrows: wheel, gas and brake; Q/A: gears;
 5/6: coins; 1/2: start; F2: test; Escape: quit. A game controller per player works too.
 
+On Android (the Arcade1Up Ridge Racer cabinet, 32-bit ARM), `ports/android/build.sh` builds an APK: see
+[ports/android/README.md](ports/android/README.md), with its controls and launch options.
+
 ## Legal
 
 BSD 3-Clause (`LICENSE`). The runtime follows MAME's System 32/Multi 32 driver, and `tools/sound_reference/` MAME's

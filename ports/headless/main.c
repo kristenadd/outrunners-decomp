@@ -12,7 +12,7 @@
  *    Usage: orunners_headless [--frames N] [--hashes FILE] [--script FILE] [--dump-frame N --dump-dir DIR]
  *                             [--video-hashes FILE] [--video-dump N ... --video-dir DIR] [--sound-hashes FILE]
  *                             [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE]
- *                             [--assets FOLDER]
+ *                             [--assets FOLDER] [--video-parts N]
  *    The game's data is its assets (game/assets.h), the files extract_assets.py writes: --assets, or the
  *    folder 'assets' beside the executable, or the one in the current folder (a run from the repository).
  *    The scaffold (ORUNNERS_SCAFFOLD) runs the original code, so it reads the ROM set in rom/ instead.
@@ -56,7 +56,7 @@
 
 #define USAGE "Usage: orunners_headless [--frames N] [--hashes FILE] [--script FILE] [--dump-frame N --dump-dir DIR]" \
 	" [--video-hashes FILE] [--video-dump N ... --video-dir DIR] [--sound-hashes FILE]" \
-	" [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE] [--assets FOLDER]\n"
+	" [--sprite-census FILE] [--tile-census FILE] [--memory-census FILE] [--assets FOLDER] [--video-parts N]\n"
 #define MAX_VIDEO_DUMPS 64
 #define CENSUS_SLOTS (1u << 22)     /* open addressing for the censuses' hashes */
 #define TILE_CENSUS_EVERY 30        /* the tilemaps are looked at every this many frames */
@@ -237,6 +237,16 @@ static void write_bmp(const char *path)
 	free(file);
 }
 
+/* --video-parts: the frames drawn in N bands of rows, one after the other, as a port's threads draw them
+   (s32_video_parallel): the frames must hash the same as drawn whole */
+static int video_parts = 1;
+
+static void run_video_parts(void (*task)(int part, int parts))
+{
+	for (int part = 0; part < video_parts; part++)
+		task(part, video_parts);
+}
+
 static void on_irq_changed(bool asserted)
 {
 	program_irq_line(asserted);
@@ -340,6 +350,13 @@ int main(int argc, char **argv)
 			dump_frame = strtoull(argv[++index], NULL, 10);
 		else if (strcmp(argv[index], "--dump-dir") == 0 && index + 1 < argc)
 			dump_dir = argv[++index];
+		else if (strcmp(argv[index], "--video-parts") == 0 && index + 1 < argc)
+		{
+			video_parts = atoi(argv[++index]);
+			if (video_parts < 1 || video_parts > 8)
+				video_parts = 1;
+			s32_video_parallel = run_video_parts;
+		}
 		else if (strcmp(argv[index], "--video-hashes") == 0 && index + 1 < argc)
 			video_hashes_path = argv[++index];
 		else if (strcmp(argv[index], "--video-dump") == 0 && index + 1 < argc && video_dump_count < MAX_VIDEO_DUMPS)

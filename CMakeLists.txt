@@ -176,6 +176,20 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 	add_executable(orunners_game_headless ports/headless/main.c)
 	target_link_libraries(orunners_game_headless PRIVATE orunners_game orunners_sound)
 
+	# The game on Android (ports/android): a NativeActivity's library, which ports/android/build.sh puts in an APK
+	# with the assets
+	if(ANDROID)
+		add_library(orunners_android SHARED ports/android/main.c ports/android/settings.c
+			${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
+		# (settings.c reads the game's state as its C does: game/support.h)
+		set_source_files_properties(ports/android/settings.c PROPERTIES COMPILE_OPTIONS -fno-strict-aliasing)
+		set_target_properties(orunners_android PROPERTIES OUTPUT_NAME orunners)
+		target_include_directories(orunners_android PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue)
+		target_link_libraries(orunners_android PRIVATE orunners_game orunners_sound android log EGL GLESv2 OpenSLES)
+		# (the glue's entry, which nothing in the library calls)
+		target_link_options(orunners_android PRIVATE -u ANativeActivity_onCreate)
+	endif()
+
 	# The game in a window (ports/sdl2): SDL2 from the system, or on Windows the development package
 	# unpacked in build/downloads/sdl2 (SDL2_DIR picks another), a library beside the executable; or, with
 	# ORUNNERS_STATIC_SDL2, SDL2 built from its own source into the executable
