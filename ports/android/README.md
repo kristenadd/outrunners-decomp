@@ -36,6 +36,9 @@ On the cabinet the game reads the wheel, pedals and buttons itself (`/dev/umidok
 the manifest's `targetSdkVersion` is 25: only apps in SELinux's `untrusted_app_25` domain may read them. It doesn't
 need the Wheel Bridge.
 
+The cabinet also repeats the wheel and pedals as key presses from an input device called `umidokey2`. The game ignores
+everything from it.
+
 | Cabinet | Game |
 |---|---|
 | Wheel | wheel |

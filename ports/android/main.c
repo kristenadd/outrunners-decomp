@@ -28,6 +28,7 @@
  *        VIEW                       DJ (the music)
  *        VIEW + LIVE, 2 s           test (the operator's menu; its own controls then: shifter and START)
  *        START + LIVE, 1 s          quit (back to the launcher)
+ *    The input device umidokey2, which repeats the wheel and the pedals as key presses, is ignored altogether.
  *    Elsewhere (no such devices), a keyboard or a game controller: as ports/sdl2 has them, and Back quits.
  *
  *    Intent extras (strings), all optional: region "world" (the default: OUTRUNNERS EUROPA, km/h), "usa" (mph, a
@@ -932,9 +933,72 @@ static int pedal(int raw, int *floor)
 static bool keys[AKEYCODE_PROFILE_SWITCH + 1];
 static float stick_x, trigger_gas, trigger_brake;
 
+/* The cabinet's umidokey2 is an input device that repeats the wheel, the gas and the brake as key presses (left,
+   right, A, B), which the game reads whole from /dev/umidokey3: nothing it sends is the game's. A device is known by
+   its name (OutRunnersActivity.deviceName), asked once: Android gives a device connected again a new number */
+#define IGNORED_DEVICE      "umidokey2"
+#define KNOWN_DEVICES       16
+
+typedef struct device_question
+{
+	int32_t device;
+	bool ignored;
+} device_question;
+
+static void *ask_device(void *parameter)
+{
+	device_question *question = (device_question *)parameter;
+	JavaVM *vm = app->activity->vm;
+	JNIEnv *env;
+
+	if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK)
+		return NULL;
+	{
+		jobject activity = app->activity->clazz;
+		jclass type = (*env)->GetObjectClass(env, activity);
+		jmethodID method = (*env)->GetMethodID(env, type, "deviceName", "(I)Ljava/lang/String;");
+		jstring name = method ? (jstring)(*env)->CallObjectMethod(env, activity, method, (jint)question->device) : NULL;
+
+		if ((*env)->ExceptionCheck(env))
+			(*env)->ExceptionClear(env);
+		else if (name)
+		{
+			const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+
+			question->ignored = strcmp(chars, IGNORED_DEVICE) == 0;
+			LOG("Input device %d, %s%s", (int)question->device, chars, question->ignored ? ": ignored" : "");
+			(*env)->ReleaseStringUTFChars(env, name, chars);
+		}
+	}
+	(*vm)->DetachCurrentThread(vm);
+	return NULL;
+}
+
+/* (asked on a thread of its own: the events are read on the stack of one of the game's tasks (runtime/src/tasks.c),
+   where Java cannot be called: it takes a stack that is not its thread's for one that has overflowed, and hangs) */
+static bool device_ignored(int32_t device)
+{
+	static device_question known[KNOWN_DEVICES];
+	static unsigned known_count;
+	device_question *question;
+	pthread_t thread;
+
+	for (unsigned index = 0; index < known_count && index < KNOWN_DEVICES; index++)
+		if (known[index].device == device)
+			return known[index].ignored;
+	question = &known[known_count++ % KNOWN_DEVICES];
+	question->device = device;
+	question->ignored = false;
+	if (pthread_create(&thread, NULL, ask_device, question) == 0)
+		pthread_join(thread, NULL);
+	return question->ignored;
+}
+
 static int32_t on_input(struct android_app *unused, AInputEvent *event)
 {
 	(void)unused;
+	if (device_ignored(AInputEvent_getDeviceId(event)))
+		return 1;    /* (taken: Android makes a Back of a B nobody takes, which would quit) */
 	if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY)
 	{
 		const int32_t code = AKeyEvent_getKeyCode(event);

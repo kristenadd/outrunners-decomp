@@ -9,6 +9,7 @@ package io.github.cheviman.outrunners;
 
 import android.app.NativeActivity;
 import android.os.Bundle;
+import android.view.InputDevice;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -37,5 +38,11 @@ public class OutRunnersActivity extends NativeActivity {
     public String option(String name) {
         Object value = getIntent() != null && getIntent().getExtras() != null ? getIntent().getExtras().get(name) : null;
         return value != null ? value.toString() : null;
+    }
+
+    /** The name of the input device an event came from (main.c's device_ignored), or null */
+    public String deviceName(int id) {
+        InputDevice device = InputDevice.getDevice(id);
+        return device != null ? device.getName() : null;
     }
 }
